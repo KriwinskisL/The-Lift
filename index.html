@@ -56,6 +56,11 @@ nav button .i{display:block;font-size:20px}
 nav button.on{color:var(--accent)}
 nav button{position:relative}
 .dot{position:absolute;top:2px;left:calc(50% + 6px);background:var(--danger);color:#fff;font-size:11px;font-weight:700;min-width:18px;height:18px;line-height:18px;border-radius:9px;padding:0 5px;text-align:center}
+.stats{display:grid;grid-template-columns:repeat(3,1fr);gap:8px;margin-bottom:4px}
+.stats .pr .w{font-size:22px}
+.user .t{font-weight:700}
+.user .mail{font-size:14px;word-break:break-all}
+.warn{display:inline-block;font-size:11px;font-weight:700;background:#5a4a12;color:#ffd23f;border-radius:6px;padding:1px 6px;margin-left:6px;vertical-align:2px}
 .newtag{display:inline-block;font-size:11px;font-weight:700;background:var(--danger);color:#fff;border-radius:6px;padding:1px 6px;margin-right:6px;vertical-align:1px}
 .fab{position:fixed;right:18px;bottom:calc(86px + env(safe-area-inset-bottom));width:58px;height:58px;border-radius:50%;background:var(--accent);color:#fff;font-size:30px;padding:0;box-shadow:0 6px 20px rgba(255,90,31,.4)}
 dialog{background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:18px;padding:18px;width:min(520px,94vw);max-height:90vh}
@@ -125,6 +130,7 @@ details summary{cursor:pointer;color:var(--muted);font-size:14px;padding:8px 0 0
   <div id="tab-feed" class="hidden"></div>
   <div id="tab-friends" class="hidden"></div>
   <div id="tab-share" class="hidden"></div>
+  <div id="tab-admin" class="hidden"></div>
 </section>
 
 <button class="fab hidden" id="fab" aria-label="Neuer Eintrag">+</button>
@@ -133,6 +139,7 @@ details summary{cursor:pointer;color:var(--muted);font-size:14px;padding:8px 0 0
   <button data-tab="feed"><span class="i">👥</span>Freunde<span class="dot hidden" id="feedDot"></span></button>
   <button data-tab="friends"><span class="i">🏆</span>Rangliste</button>
   <button data-tab="share"><span class="i">🤝</span>Teilen</button>
+  <button data-tab="admin" id="navAdmin" class="hidden"><span class="i">🛡️</span>Admin</button>
 </nav>
 
 <!-- Neuer Eintrag -->
@@ -307,13 +314,16 @@ function showAuth() {
   me = null; lifts = []; sharesOut = []; sharesIn = []; goals = []; showDot(0);
   $('#auth').classList.remove('hidden');
   ['#app', '#nav', '#fab'].forEach(s => $(s).classList.add('hidden'));
+  $('#navAdmin').classList.add('hidden');
+  if (tab === 'admin') tab = 'me';
 }
 
 async function enterApp(user) {
-  const { data, error } = await sb.from('profiles').select('id, username').eq('id', user.id).single();
+  const { data, error } = await sb.from('profiles').select('*').eq('id', user.id).single();
   if (error) { toast('Profil nicht gefunden: ' + errMsg(error), true); return; }
   me = data;
   $('#hello').textContent = 'Angemeldet als @' + me.username;
+  $('#navAdmin').classList.toggle('hidden', !me.is_admin);
   $('#auth').classList.add('hidden');
   ['#app', '#nav'].forEach(s => $(s).classList.remove('hidden'));
   await loadAll();
@@ -693,16 +703,44 @@ function renderShare() {
   };
 }
 
+// ---------- Admin ----------
+async function renderAdmin() {
+  const el = $('#tab-admin');
+  if (!me?.is_admin) return;
+  el.innerHTML = '<p class="muted">Lade Nutzer …</p>';
+  const { data, error } = await sb.rpc('admin_users');
+  if (error) { el.innerHTML = `<div class="card muted">Nutzerliste nicht verfügbar: ${esc(errMsg(error))}</div>`; return; }
+  const week = Date.now() - 7 * 86400000;
+  const newW = data.filter(u => new Date(u.created_at) > week).length;
+  const actW = data.filter(u => u.last_sign_in_at && new Date(u.last_sign_in_at) > week).length;
+  const sDate = ts => new Date(ts).toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: '2-digit' });
+  el.innerHTML = `
+    <div class="stats">
+      <div class="pr"><div class="l">Nutzer</div><div class="w">${data.length}</div></div>
+      <div class="pr"><div class="l">Neu (7 Tage)</div><div class="w">${newW}</div></div>
+      <div class="pr"><div class="l">Aktiv (7 Tage)</div><div class="w">${actW}</div></div>
+    </div>
+    <h2>Alle Nutzer</h2>
+    <div class="card">${data.map(u => `
+      <div class="entry user"><div style="min-width:0">
+        <div class="t">@${esc(u.username)}${u.username === me.username ? ' <span class="muted">(du)</span>' : ''}${u.confirmed ? '' : '<span class="warn">E-Mail unbestätigt</span>'}</div>
+        <div class="mail">${esc(u.email)}</div>
+        <div class="muted">Registriert ${sDate(u.created_at)} · ${u.last_sign_in_at ? 'zuletzt da ' + relTime(u.last_sign_in_at) : 'noch nie angemeldet'}</div>
+        <div class="muted">${u.lifts} ${u.lifts == 1 ? 'Eintrag' : 'Einträge'} · ${u.goals} ${u.goals == 1 ? 'Ziel' : 'Ziele'} · teilt mit ${u.shares_out}</div>
+      </div></div>`).join('') || '<p class="muted" style="margin:0">Noch niemand</p>'}</div>
+    <p class="muted">Nur für dich sichtbar. PRs und Videos anderer siehst du hier nicht – dafür müssen sie mit dir teilen.</p>`;
+}
+
 function render() { if (!me) return; computeGoalHits(); renderMe(); renderFeed(); renderFriends(); renderShare(); updateFeedDot(); }
 
 function showTab(t) {
   if (t === 'feed' && tab !== 'feed') seenAtOpen = getSeen();
   tab = t;
-  ['me', 'feed', 'friends', 'share'].forEach(x => $('#tab-' + x).classList.toggle('hidden', x !== t));
+  ['me', 'feed', 'friends', 'share', 'admin'].forEach(x => $('#tab-' + x).classList.toggle('hidden', x !== t));
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
   $('#fab').classList.toggle('hidden', t !== 'me');
 }
-document.querySelectorAll('nav button').forEach(b => b.onclick = () => { showTab(b.dataset.tab); loadAll(); });
+document.querySelectorAll('nav button').forEach(b => b.onclick = () => { showTab(b.dataset.tab); b.dataset.tab === 'admin' ? renderAdmin() : loadAll(); });
 
 // ---------- Klicks in Listen ----------
 document.addEventListener('click', async e => {
