@@ -71,6 +71,19 @@ video{width:100%;border-radius:12px;background:#000;max-height:70vh}
 .chart .seg button{font-size:14px;padding:7px}
 .chart .head{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:2px}
 .chart .delta{font-weight:700}
+.goal{padding:10px 0;border-top:1px solid var(--line)}
+.goal:first-child{border-top:0;padding-top:0}
+.goal .gt{display:flex;justify-content:space-between;align-items:center;gap:8px}
+.goal .gt b{font-size:16px}
+.goal .gt .muted{white-space:nowrap}
+.bar{height:8px;background:var(--card2);border-radius:4px;overflow:hidden;margin:8px 0 6px}
+.bar>div{height:100%;background:var(--accent);border-radius:4px}
+.goal.done .bar>div{background:var(--ok)}
+.goalhit{display:inline-block;font-size:11px;font-weight:700;background:var(--ok);color:#06210f;border-radius:6px;padding:1px 6px;margin-left:6px;vertical-align:2px}
+.sechead{display:flex;justify-content:space-between;align-items:center;margin:24px 0 10px}
+.sechead h2{margin:0}
+details summary{cursor:pointer;color:var(--muted);font-size:14px;padding:8px 0 0}
+#confetti{position:fixed;inset:0;pointer-events:none;z-index:98}
 #toast{position:fixed;left:50%;top:calc(14px + env(safe-area-inset-top));transform:translateX(-50%);background:var(--card2);border:1px solid var(--line);padding:10px 16px;border-radius:12px;z-index:99;max-width:90vw;transition:opacity .3s}
 #toast.bad{border-color:var(--danger)}
 </style>
@@ -147,6 +160,24 @@ video{width:100%;border-radius:12px;background:#000;max-height:70vh}
   </form>
 </dialog>
 
+<!-- Neues Ziel -->
+<dialog id="goalDlg">
+  <form id="goalForm" method="dialog">
+    <h2 style="margin-top:0">🎯 Neues Ziel</h2>
+    <label>Übung</label>
+    <select id="gLift"><option value="squat">Kniebeuge</option><option value="bench">Bankdrücken</option><option value="deadlift">Kreuzheben</option></select>
+    <label>Zielgewicht (kg)</label>
+    <input id="gWeight" type="number" inputmode="decimal" step="0.5" min="0.5" max="999" required>
+    <p class="muted" id="gHint" style="margin:-6px 0 12px"></p>
+    <label>Bis wann? (optional)</label>
+    <input id="gDate" type="date">
+    <div class="row">
+      <button type="button" id="goalCancel">Abbrechen</button>
+      <button type="submit" class="primary" id="goalSave">Ziel setzen</button>
+    </div>
+  </form>
+</dialog>
+
 <!-- Video / Detail -->
 <dialog id="viewDlg">
   <div id="viewBody"></div>
@@ -176,6 +207,8 @@ let me = null;               // { id, username }
 let lifts = [];              // eigene + geteilte Einträge
 let sharesOut = [];          // ich teile mit …
 let sharesIn = [];           // … teilt mit mir
+let goals = [];              // eigene + geteilte Ziele
+let goalsMissing = false;    // Tabelle noch nicht angelegt
 let tab = 'me';
 let signupMode = false;
 
@@ -268,7 +301,7 @@ sb.auth.onAuthStateChange((event, session) => {
 });
 
 function showAuth() {
-  me = null; lifts = []; sharesOut = []; sharesIn = [];
+  me = null; lifts = []; sharesOut = []; sharesIn = []; goals = [];
   $('#auth').classList.remove('hidden');
   ['#app', '#nav', '#fab'].forEach(s => $(s).classList.add('hidden'));
 }
@@ -297,7 +330,206 @@ async function loadAll() {
     .in('user_id', ids).order('performed_on', { ascending: false }).order('created_at', { ascending: false });
   if (e2) return toast(errMsg(e2), true);
   lifts = rows;
+
+  const { data: gs, error: e3 } = await sb.from('goals').select('*')
+    .in('user_id', ids).order('created_at', { ascending: true });
+  goalsMissing = !!e3;
+  goals = e3 ? [] : gs;
   render();
+}
+
+
+// ---------- Medien (Video oder Foto) ----------
+const isImage = p => /\.(jpe?g|png|webp|gif|heic|heif)$/i.test(p || '');
+const mediaLabel = p => isImage(p) ? '🖼 Foto' : '▶︎ Video';
+const urlCache = new Map();
+async function signedUrls(paths) {
+  const now = Date.now();
+  const need = [...new Set(paths)].filter(p => !(urlCache.get(p)?.exp > now));
+  if (need.length) {
+    const { data, error } = await sb.storage.from('pr-videos').createSignedUrls(need, 3600);
+    if (!error) data.forEach(d => d.signedUrl && urlCache.set(d.path, { url: d.signedUrl, exp: now + 50 * 60 * 1000 }));
+  }
+  return Object.fromEntries(paths.map(p => [p, urlCache.get(p)?.url]));
+}
+function mediaTag(path, url, autoplay = false) {
+  return isImage(path)
+    ? `<img src="${esc(url)}" alt="" loading="lazy" style="width:100%;border-radius:12px;display:block">`
+    : `<video src="${esc(url)}#t=0.1" controls playsinline preload="metadata"${autoplay ? ' autoplay' : ''}></video>`;
+}
+async function fillMedia(root) {
+  const slots = [...root.querySelectorAll('[data-media]')];
+  if (!slots.length) return;
+  const urls = await signedUrls(slots.map(s => s.dataset.media));
+  slots.forEach(s => {
+    const u = urls[s.dataset.media];
+    s.style.minHeight = '';
+    s.innerHTML = u ? mediaTag(s.dataset.media, u) : '<p class="muted" style="padding:14px;margin:0">Medium nicht verfügbar</p>';
+  });
+}
+
+// Welche Einträge waren zum Zeitpunkt ein neuer PR (schwerstes Gewicht bis dahin)?
+const byDate = (a, b) => a.performed_on.localeCompare(b.performed_on) || a.created_at.localeCompare(b.created_at);
+function prFlags(rows) {
+  const flags = new Set(), best = {};
+  [...rows].sort(byDate).forEach(r => {
+    const k = r.user_id + r.lift, w = Number(r.weight_kg);
+    if (!(k in best) || w > best[k]) { flags.add(r.id); best[k] = w; }
+  });
+  return flags;
+}
+function relTime(ts) {
+  const s = (Date.now() - new Date(ts).getTime()) / 1000;
+  if (s < 60) return 'gerade eben';
+  if (s < 3600) return `vor ${Math.floor(s / 60)} Min.`;
+  if (s < 86400) return `vor ${Math.floor(s / 3600)} Std.`;
+  if (s < 7 * 86400) { const d = Math.floor(s / 86400); return d === 1 ? 'gestern' : `vor ${d} Tagen`; }
+  return new Date(ts).toLocaleDateString('de-DE');
+}
+const shortDate = d => new Date(d + 'T00:00:00').toLocaleDateString('de-DE', { day: '2-digit', month: '2-digit', year: '2-digit' });
+
+// ---------- Ziele ----------
+// Ein Ziel gilt als erreicht, sobald nach dem Anlegen ein Eintrag mit mindestens dem Zielgewicht dazukommt.
+function goalHit(g) {
+  return rowsOf(g.user_id)
+    .filter(r => r.lift === g.lift && r.created_at >= g.created_at && Number(r.weight_kg) >= Number(g.target_kg))
+    .sort(byDate)[0] || null;
+}
+const goalsOf = uid => goals.filter(g => g.user_id === uid);
+const openGoals = uid => goalsOf(uid).filter(g => !goalHit(g));
+const daysUntil = d => Math.round((new Date(d + 'T00:00:00') - new Date(today() + 'T00:00:00')) / 86400000);
+
+function goalRow(g, own) {
+  const hit = goalHit(g);
+  const best = bestOf(rowsOf(g.user_id), g.lift);
+  const cur = best ? Number(best.weight_kg) : 0, tgt = Number(g.target_kg);
+  const pct = hit ? 100 : Math.max(0, Math.min(100, cur / tgt * 100));
+  let info;
+  if (hit) info = `✓ Erreicht am ${date(hit.performed_on)} mit ${kg(hit.weight_kg)} kg`;
+  else {
+    info = `${kg(cur)} / ${kg(tgt)} kg · noch ${kg(tgt - cur)} kg`;
+    if (g.due_date) {
+      const d = daysUntil(g.due_date);
+      info += d > 1 ? ` · ${d} Tage übrig` : d === 1 ? ' · noch 1 Tag' : d === 0 ? ' · heute fällig' : ` · <span style="color:var(--danger)">${-d} ${-d === 1 ? 'Tag' : 'Tage'} drüber</span>`;
+    }
+  }
+  return `<div class="goal${hit ? ' done' : ''}">
+    <div class="gt"><b>${LIFTS[g.lift]} · ${kg(tgt)} kg</b>
+      <span class="row" style="flex:0 0 auto;gap:8px">${g.due_date && !hit ? `<span class="muted">bis ${shortDate(g.due_date)}</span>` : ''}${own ? `<button class="small danger" data-goaldel="${g.id}">✕</button>` : ''}</span></div>
+    <div class="bar"><div style="width:${pct.toFixed(1)}%"></div></div>
+    <div class="muted">${info}</div></div>`;
+}
+
+function goalsBlock(uid, own) {
+  if (own && goalsMissing) return `<div class="sechead"><h2>🎯 Ziele</h2></div><div class="card muted">Für Ziele fehlt noch die Tabelle in Supabase: Führe einmal <b>goals.sql</b> im SQL Editor aus.</div>`;
+  const list = goalsOf(uid);
+  const open = list.filter(g => !goalHit(g));
+  const done = list.filter(g => goalHit(g)).sort((a, b) => byDate(goalHit(b), goalHit(a)));
+  if (!own && !list.length) return '';
+  const head = `<div class="sechead"><h2>🎯 Ziele</h2>${own ? '<button class="small" data-addgoal="1">+ Ziel</button>' : ''}</div>`;
+  const openHtml = open.length ? open.map(g => goalRow(g, own)).join('')
+    : `<p class="muted" style="margin:0">${own ? (done.length ? 'Alles erreicht 💪 Zeit für ein neues Ziel!' : 'Setz dir ein Ziel, z. B. „Bankdrücken 100 kg bis März“.') : 'Gerade kein offenes Ziel.'}</p>`;
+  const doneHtml = done.length ? `<details><summary>Erreicht (${done.length})</summary><div style="margin-top:10px">${done.map(g => goalRow(g, own)).join('')}</div></details>` : '';
+  return head + `<div class="card">${openHtml}${doneHtml}</div>`;
+}
+
+// Konfetti, wenn ein Ziel geknackt wird
+function confetti() {
+  const c = document.createElement('canvas'); c.id = 'confetti';
+  const dpr = window.devicePixelRatio || 1;
+  c.width = innerWidth * dpr; c.height = innerHeight * dpr;
+  document.body.appendChild(c);
+  const ctx = c.getContext('2d'); ctx.scale(dpr, dpr);
+  const cols = ['#ff5a1f', '#3ecf8e', '#ffd23f', '#4da3ff', '#ff4d8d', '#ffffff'];
+  const P = Array.from({ length: 160 }, () => ({
+    x: innerWidth / 2 + (Math.random() - .5) * 80, y: innerHeight * .35,
+    vx: (Math.random() - .5) * 14, vy: -Math.random() * 14 - 4,
+    s: 5 + Math.random() * 6, r: Math.random() * 6, vr: (Math.random() - .5) * .4, c: cols[Math.floor(Math.random() * cols.length)]
+  }));
+  const t0 = performance.now();
+  (function frame(t) {
+    const k = (t - t0) / 1000;
+    ctx.clearRect(0, 0, innerWidth, innerHeight);
+    P.forEach(p => {
+      p.vy += .35; p.vx *= .99; p.x += p.vx; p.y += p.vy; p.r += p.vr;
+      ctx.save(); ctx.globalAlpha = Math.max(0, 1 - Math.max(0, k - 2) / 1);
+      ctx.translate(p.x, p.y); ctx.rotate(p.r); ctx.fillStyle = p.c;
+      ctx.fillRect(-p.s / 2, -p.s / 4, p.s, p.s / 2); ctx.restore();
+    });
+    if (k < 3) requestAnimationFrame(frame); else c.remove();
+  })(t0);
+  navigator.vibrate?.([60, 40, 120]);
+}
+
+// ---------- Leistungskurve ----------
+const chartLift = {}; // uid -> gewählte Übung
+const chartBlock = uid => `<div class="card chart" data-chart="${uid}"></div>`;
+const mountCharts = root => root.querySelectorAll('[data-chart]').forEach(drawChart);
+const niceStep = range => [2.5, 5, 10, 20, 25, 50, 100].find(s => range / s <= 4) || 100;
+
+function drawChart(box) {
+  const uid = box.dataset.chart;
+  const rows = rowsOf(uid);
+  if (!chartLift[uid]) chartLift[uid] = ORDER.map(l => [l, rows.filter(r => r.lift === l).length]).sort((a, b) => b[1] - a[1])[0][0];
+  const lift = chartLift[uid];
+  const pts = rows.filter(r => r.lift === lift).sort(byDate)
+    .map(r => ({ r, t: new Date(r.performed_on + 'T00:00:00').getTime(), v: e1rm(r) }));
+  let run = -Infinity;
+  pts.forEach(p => { p.best = p.v > run; if (p.best) run = p.v; });
+  const targets = openGoals(uid).filter(g => g.lift === lift).map(g => Number(g.target_kg));
+
+  const seg = `<div class="seg">${ORDER.map(l => `<button data-chartlift="${l}" data-uid="${uid}" class="${l === lift ? 'on' : ''}">${LIFTS[l]}</button>`).join('')}</div>`;
+  if (!pts.length) {
+    box.innerHTML = `<div class="head"><b>Leistungskurve</b></div>${seg}<p class="muted" style="margin:6px 0">Noch keine Einträge in ${LIFTS[lift]}.</p>`;
+    return;
+  }
+  const W = 340, H = 180, L = 36, R = 12, T = 12, B = 24;
+  const vals = pts.map(p => p.v).concat(targets);
+  let lo = Math.min(...vals), hi = Math.max(...vals);
+  if (hi - lo < 10) { lo -= 5; hi += 5; }
+  const step = niceStep(hi - lo);
+  const y0 = Math.max(0, Math.floor(lo / step) * step), y1 = Math.ceil(hi / step) * step;
+  let t0 = pts[0].t, t1 = pts[pts.length - 1].t;
+  if (t1 - t0 < 86400000) { t0 -= 3 * 86400000; t1 += 3 * 86400000; }
+  const X = t => L + (t - t0) / (t1 - t0) * (W - L - R);
+  const Y = v => T + (1 - (v - y0) / (y1 - y0)) * (H - T - B);
+
+  let g = '';
+  for (let v = y0; v <= y1 + 1e-9; v += step) {
+    g += `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--line)" stroke-width="1"/>
+      <text x="${L - 6}" y="${Y(v) + 4}" fill="var(--muted)" font-size="11" text-anchor="end">${kg(v)}</text>`;
+  }
+  g += `<text x="${L}" y="${H - 6}" fill="var(--muted)" font-size="11">${shortDate(pts[0].r.performed_on)}</text>`;
+  if (pts.length > 1) g += `<text x="${W - R}" y="${H - 6}" fill="var(--muted)" font-size="11" text-anchor="end">${shortDate(pts[pts.length - 1].r.performed_on)}</text>`;
+  targets.forEach(v => {
+    g += `<line x1="${L}" x2="${W - R}" y1="${Y(v)}" y2="${Y(v)}" stroke="var(--ok)" stroke-width="1.5" stroke-dasharray="5 4"/>
+      <text x="${W - R}" y="${Y(v) - 5}" fill="var(--ok)" font-size="11" font-weight="700" text-anchor="end">🎯 ${kg(v)} kg</text>`;
+  });
+  g += `<polyline points="${pts.map(p => `${X(p.t)},${Y(p.v)}`).join(' ')}" fill="none" stroke="var(--accent)" stroke-width="2.5" stroke-linejoin="round" stroke-linecap="round"/>`;
+  g += pts.map(p => `<circle cx="${X(p.t)}" cy="${Y(p.v)}" r="${p.best ? 4.5 : 3.5}" fill="${p.best ? 'var(--accent)' : 'var(--card)'}" stroke="var(--accent)" stroke-width="2"/>`).join('');
+  g += `<circle class="hl" r="7" fill="none" stroke="var(--text)" stroke-width="2" style="display:none"/>`;
+
+  const diff = run - pts[0].v;
+  const delta = diff > 0 ? `<span class="delta" style="color:var(--ok)">▲ +${kg(diff)} kg seit ${shortDate(pts[0].r.performed_on)}</span>` : '';
+  box.innerHTML = `<div class="head"><b>Leistungskurve</b>${delta}</div>${seg}
+    <svg viewBox="0 0 ${W} ${H}">${g}</svg><div class="tip hidden"></div>
+    <p class="muted" style="margin:4px 0 0;font-size:12px">Gefüllte Punkte = PR. Bei mehreren Wiederholungen zählt das geschätzte 1RM.</p>`;
+
+  const svg = box.querySelector('svg'), tip = box.querySelector('.tip'), hl = box.querySelector('.hl');
+  const show = e => {
+    const rc = svg.getBoundingClientRect();
+    const x = (e.clientX - rc.left) / rc.width * W;
+    const p = pts.reduce((a, b) => Math.abs(X(b.t) - x) < Math.abs(X(a.t) - x) ? b : a);
+    hl.setAttribute('cx', X(p.t)); hl.setAttribute('cy', Y(p.v)); hl.style.display = '';
+    tip.innerHTML = `<b>${kg(p.r.weight_kg)} kg × ${p.r.reps}</b> · ${date(p.r.performed_on)}${p.r.reps > 1 ? `<br><span class="muted">e1RM ${kg(p.v)} kg</span>` : ''}`;
+    tip.classList.remove('hidden');
+    const left = Math.max(70, Math.min(rc.width - 70, X(p.t) / W * rc.width));
+    tip.style.left = left + 'px';
+    const py = Y(p.v) / H * rc.height + svg.offsetTop;
+    tip.style.top = (py - 52 < svg.offsetTop ? py + 14 : py - 52) + 'px';
+  };
+  svg.addEventListener('pointerdown', show);
+  svg.addEventListener('pointermove', e => { if (e.pressure || e.pointerType === 'mouse') show(e); });
 }
 
 // ---------- Darstellung ----------
@@ -319,21 +551,62 @@ function history(rows, own) {
     return `<h2>${LIFTS[l]}</h2><div class="card">${list.map(r => `
       <div class="entry">
         <div>
-          <div class="t">${kg(r.weight_kg)} kg × ${r.reps}${r.id === b.id ? '<span class="badge">PR</span>' : ''}</div>
+          <div class="t">${kg(r.weight_kg)} kg × ${r.reps}${r.id === b.id ? '<span class="badge">PR</span>' : ''}${goalHitIds.has(r.id) ? '<span class="goalhit">🎯 Ziel</span>' : ''}</div>
           <div class="muted">${date(r.performed_on)}${r.note ? ' · ' + esc(r.note) : ''}</div>
         </div>
         <div class="row" style="flex:0 0 auto">
-          ${r.video_path ? `<button class="small" data-video="${esc(r.video_path)}">▶︎ Video</button>` : ''}
+          ${r.video_path ? `<button class="small" data-video="${esc(r.video_path)}">${mediaLabel(r.video_path)}</button>` : ''}
           ${own ? `<button class="small danger" data-del="${r.id}">✕</button>` : ''}
         </div>
       </div>`).join('')}</div>`;
   }).join('');
 }
 
+let goalHitIds = new Set(); // Einträge, mit denen ein Ziel erreicht wurde
+const goalByHit = {};
+function computeGoalHits() {
+  goalHitIds = new Set();
+  for (const k in goalByHit) delete goalByHit[k];
+  goals.forEach(g => { const h = goalHit(g); if (h) { goalHitIds.add(h.id); goalByHit[h.id] = g; } });
+}
+
 function renderMe() {
   const rows = rowsOf(me.id);
-  $('#tab-me').innerHTML = prCards(rows) +
-    (rows.length ? history(rows, true) : `<div class="card muted" style="margin-top:16px">Noch keine Einträge. Tippe auf <b>+</b>, um deinen ersten PR einzutragen.</div>`);
+  $('#tab-me').innerHTML = prCards(rows) + goalsBlock(me.id, true) +
+    (rows.length ? chartBlock(me.id) + history(rows, true) : `<div class="card muted" style="margin-top:16px">Noch keine Einträge. Tippe auf <b>+</b>, um deinen ersten PR einzutragen.</div>`);
+  mountCharts($('#tab-me'));
+}
+
+let feedLimit = 30;
+function renderFeed() {
+  const el = $('#tab-feed');
+  if (!sharesIn.length) {
+    el.innerHTML = `<div class="card muted">Hier erscheinen die neuesten Einträge deiner Freunde, sobald jemand seine PRs mit dir teilt. Dein Username: <b style="color:var(--text)">@${esc(me.username)}</b></div>`;
+    return;
+  }
+  const names = Object.fromEntries(sharesIn.map(s => [s.id, s.username]));
+  const others = lifts.filter(r => r.user_id !== me.id);
+  if (!others.length) {
+    el.innerHTML = `<div class="card muted">Deine Freunde haben noch nichts eingetragen.</div>`;
+    return;
+  }
+  const flags = prFlags(others);
+  const items = [...others].sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, feedLimit);
+  el.innerHTML = items.map(r => {
+    const g = goalByHit[r.id];
+    return `
+    <div class="card post">
+      <div class="head">
+        <div class="row" style="justify-content:space-between"><span class="who" data-friend="${r.user_id}" style="cursor:pointer">@${esc(names[r.user_id] ?? '?')}</span><span class="muted" style="flex:0 0 auto;text-align:right">${relTime(r.created_at)}</span></div>
+        <div class="what">${LIFTS[r.lift]} · ${kg(r.weight_kg)} kg × ${r.reps}${flags.has(r.id) ? '<span class="badge">PR</span>' : ''}</div>
+        ${g ? `<div style="margin-top:4px;color:var(--ok);font-weight:700">🎯 Ziel erreicht: ${kg(g.target_kg)} kg</div>` : ''}
+      </div>
+      ${r.video_path ? `<div data-media="${esc(r.video_path)}" style="min-height:200px;background:#000"></div>` : ''}
+      <div class="meta muted">${date(r.performed_on)}${r.note ? ' · ' + esc(r.note) : ''}</div>
+    </div>`;
+  }).join('')
+    + (others.length > feedLimit ? `<button style="width:100%" data-more="1">Ältere laden</button>` : '');
+  fillMedia(el);
 }
 
 function renderFriends() {
@@ -385,11 +658,11 @@ function renderShare() {
   };
 }
 
-function render() { if (!me) return; renderMe(); renderFriends(); renderShare(); }
+function render() { if (!me) return; computeGoalHits(); renderMe(); renderFeed(); renderFriends(); renderShare(); }
 
 function showTab(t) {
   tab = t;
-  ['me', 'friends', 'share'].forEach(x => $('#tab-' + x).classList.toggle('hidden', x !== t));
+  ['me', 'feed', 'friends', 'share'].forEach(x => $('#tab-' + x).classList.toggle('hidden', x !== t));
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
   $('#fab').classList.toggle('hidden', t !== 'me');
 }
@@ -397,15 +670,33 @@ document.querySelectorAll('nav button').forEach(b => b.onclick = () => { showTab
 
 // ---------- Klicks in Listen ----------
 document.addEventListener('click', async e => {
-  const el = e.target.closest('[data-video],[data-del],[data-unshare],[data-hide],[data-friend]');
+  const el = e.target.closest('[data-video],[data-del],[data-unshare],[data-hide],[data-friend],[data-chartlift],[data-more],[data-addgoal],[data-goaldel]');
   if (!el) return;
 
-  if (el.dataset.video) {
-    el.disabled = true;
-    const { data, error } = await sb.storage.from('pr-videos').createSignedUrl(el.dataset.video, 3600);
-    el.disabled = false;
+  if (el.dataset.chartlift) {
+    chartLift[el.dataset.uid] = el.dataset.chartlift;
+    drawChart(el.closest('[data-chart]'));
+  }
+  else if (el.dataset.more) {
+    feedLimit += 30; renderFeed();
+  }
+  else if (el.dataset.addgoal) {
+    openGoalDlg();
+  }
+  else if (el.dataset.goaldel) {
+    const g = goals.find(x => x.id === el.dataset.goaldel);
+    if (!g || !confirm(`Ziel „${LIFTS[g.lift]} ${kg(g.target_kg)} kg“ löschen?`)) return;
+    const { error } = await sb.from('goals').delete().eq('id', g.id);
     if (error) return toast(errMsg(error), true);
-    openView(`<video src="${esc(data.signedUrl)}" controls playsinline autoplay></video>`);
+    toast('Ziel gelöscht'); loadAll();
+  }
+  else if (el.dataset.video) {
+    el.disabled = true;
+    const urls = await signedUrls([el.dataset.video]);
+    el.disabled = false;
+    const u = urls[el.dataset.video];
+    if (!u) return toast('Medium konnte nicht geladen werden', true);
+    openView(mediaTag(el.dataset.video, u, true));
   }
   else if (el.dataset.del) {
     const r = lifts.find(x => x.id === el.dataset.del);
@@ -426,8 +717,10 @@ document.addEventListener('click', async e => {
   }
   else if (el.dataset.friend) {
     const f = sharesIn.find(x => x.id === el.dataset.friend);
+    if (!f) return;
     const rows = rowsOf(f.id);
-    openView(`<h2 style="margin-top:0">@${esc(f.username)}</h2>${prCards(rows)}${history(rows, false) || '<p class="muted">Noch keine Einträge</p>'}`);
+    openView(`<h2 style="margin-top:0">@${esc(f.username)}</h2>${prCards(rows)}${goalsBlock(f.id, false)}${rows.length ? chartBlock(f.id) : ''}${history(rows, false) || '<p class="muted">Noch keine Einträge</p>'}`);
+    mountCharts($('#viewBody'));
   }
 });
 
@@ -442,6 +735,52 @@ $('#fab').onclick = () => {
   $('#addDlg').showModal();
 };
 $('#addCancel').onclick = () => $('#addDlg').close();
+
+// ---------- Neues Ziel ----------
+function goalHint() {
+  const b = bestOf(rowsOf(me.id), $('#gLift').value);
+  $('#gHint').textContent = b ? `Dein aktueller PR: ${kg(b.weight_kg)} kg` : 'Noch kein Eintrag in dieser Übung';
+}
+function openGoalDlg() {
+  $('#goalForm').reset();
+  $('#gDate').min = today();
+  goalHint();
+  $('#goalDlg').showModal();
+}
+$('#gLift').onchange = goalHint;
+$('#goalCancel').onclick = () => $('#goalDlg').close();
+$('#goalForm').onsubmit = async e => {
+  e.preventDefault();
+  const lift = $('#gLift').value;
+  const target_kg = Number($('#gWeight').value.replace(',', '.'));
+  const b = bestOf(rowsOf(me.id), lift);
+  if (b && target_kg <= Number(b.weight_kg)) return toast(`Dein PR liegt schon bei ${kg(b.weight_kg)} kg – nimm dir mehr vor 😉`, true);
+  const btn = $('#goalSave'); btn.disabled = true;
+  const { error } = await sb.from('goals').insert({ user_id: me.id, lift, target_kg, due_date: $('#gDate').value || null });
+  btn.disabled = false;
+  if (error) return toast(errMsg(error), true);
+  $('#goalDlg').close();
+  toast('🎯 Ziel gesetzt');
+  loadAll();
+};
+
+// ---------- Foto verkleinern (lange Seite max. 1600 px, JPEG) ----------
+function compressImage(file) {
+  return new Promise((resolve, reject) => {
+    const url = URL.createObjectURL(file);
+    const img = new Image();
+    img.onload = () => {
+      URL.revokeObjectURL(url);
+      const sc = Math.min(1, 1600 / Math.max(img.naturalWidth, img.naturalHeight));
+      const c = document.createElement('canvas');
+      c.width = Math.round(img.naturalWidth * sc); c.height = Math.round(img.naturalHeight * sc);
+      c.getContext('2d').drawImage(img, 0, 0, c.width, c.height);
+      c.toBlob(b => b ? resolve(b) : reject(new Error('Foto konnte nicht verarbeitet werden')), 'image/jpeg', 0.85);
+    };
+    img.onerror = () => { URL.revokeObjectURL(url); reject(new Error('Foto konnte nicht gelesen werden')); };
+    img.src = url;
+  });
+}
 
 // ---------- Video-Komprimierung (auf max. 720p, direkt im Browser) ----------
 const SKIP_BELOW = 15 * 1024 * 1024;   // kleine Videos unverändert hochladen
@@ -528,16 +867,21 @@ $('#addForm').onsubmit = async e => {
   const btn = $('#addSave'); btn.disabled = true;
   $('#addCancel').disabled = true;
   const file = $('#fVideo').files[0];
+  const isImg = !!file && (file.type.startsWith('image/') || isImage(file.name));
   // AudioContext muss direkt beim Tippen entstehen (iOS), sonst gibt es keinen Ton
   let audioCtx = null;
-  if (file && file.size > SKIP_BELOW && (window.AudioContext || window.webkitAudioContext)) {
+  if (file && !isImg && file.size > SKIP_BELOW && (window.AudioContext || window.webkitAudioContext)) {
     try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume(); } catch { }
   }
   let video_path = null;
   try {
     if (file) {
       let upload = file;
-      if (file.size > SKIP_BELOW) {
+      if (isImg) {
+        btn.textContent = 'Foto wird verkleinert …';
+        try { upload = await compressImage(file); }
+        catch (err) { if (file.size > MAX_VIDEO) throw err; }
+      } else if (file.size > SKIP_BELOW) {
         $('#cmpBox').classList.remove('hidden');
         btn.textContent = 'Komprimiere … 0 %';
         try {
@@ -551,16 +895,17 @@ $('#addForm').onsubmit = async e => {
         }
       }
       if (upload.size > MAX_VIDEO) throw new Error(`Video ist auch komprimiert noch ${(upload.size / 1048576).toFixed(0)} MB groß – bitte kürzer schneiden.`);
-      btn.textContent = `Video lädt hoch (${(upload.size / 1048576).toFixed(1)} MB) …`;
-      const type = (upload.type || 'video/mp4').split(';')[0];
+      btn.textContent = `${isImg ? 'Foto' : 'Video'} lädt hoch (${(upload.size / 1048576).toFixed(1)} MB) …`;
+      const type = (upload.type || (isImg ? 'image/jpeg' : 'video/mp4')).split(';')[0];
       const ext = upload === file
-        ? (file.name.split('.').pop() || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '')
-        : (type.includes('webm') ? 'webm' : 'mp4');
+        ? (file.name.split('.').pop() || (isImg ? 'jpg' : 'mp4')).toLowerCase().replace(/[^a-z0-9]/g, '')
+        : (type === 'image/jpeg' ? 'jpg' : type.includes('webm') ? 'webm' : 'mp4');
       video_path = `${me.id}/${crypto.randomUUID()}.${ext}`;
       const { error } = await sb.storage.from('pr-videos').upload(video_path, upload, { contentType: type });
       if (error) throw error;
     }
     btn.textContent = 'Speichern …';
+    const openBefore = openGoals(me.id).map(g => g.id);
     const { error } = await sb.from('lifts').insert({
       user_id: me.id,
       lift: $('#fLift').value,
@@ -577,8 +922,12 @@ $('#addForm').onsubmit = async e => {
     const before = bestOf(rowsOf(me.id), $('#fLift').value);
     const isPR = !before || Number($('#fWeight').value) > Number(before.weight_kg);
     $('#addDlg').close();
-    toast(isPR ? '🔥 Neuer PR!' : 'Eingetragen');
-    loadAll();
+    await loadAll();
+    const reached = goals.filter(g => openBefore.includes(g.id) && goalHit(g));
+    if (reached.length) {
+      confetti();
+      toast(`🎯 Ziel erreicht: ${reached.map(g => `${LIFTS[g.lift]} ${kg(g.target_kg)} kg`).join(', ')}!`);
+    } else toast(isPR ? '🔥 Neuer PR!' : 'Eingetragen');
   } catch (err) {
     toast(errMsg(err), true);
   } finally {
