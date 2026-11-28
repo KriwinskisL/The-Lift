@@ -58,6 +58,19 @@ nav button.on{color:var(--accent)}
 dialog{background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:18px;padding:18px;width:min(520px,94vw);max-height:90vh}
 dialog::backdrop{background:rgba(0,0,0,.65)}
 video{width:100%;border-radius:12px;background:#000;max-height:70vh}
+.post{padding:0;overflow:hidden}
+.post .head{padding:12px 14px 10px}
+.post .who{font-weight:700}
+.post .what{font-size:20px;font-weight:800;margin-top:2px}
+.post .meta{padding:0 14px 12px}
+.post video,.post img{display:block;width:100%;max-height:70vh;object-fit:contain;background:#000;border-radius:0}
+.chart{position:relative}
+.chart svg{display:block;width:100%;height:auto;touch-action:pan-y}
+.chart .tip{position:absolute;top:0;pointer-events:none;background:var(--card2);border:1px solid var(--line);border-radius:10px;padding:6px 9px;font-size:13px;white-space:nowrap;transform:translateX(-50%)}
+.chart .seg{margin:4px 0 8px}
+.chart .seg button{font-size:14px;padding:7px}
+.chart .head{display:flex;justify-content:space-between;align-items:baseline;margin-bottom:2px}
+.chart .delta{font-weight:700}
 #toast{position:fixed;left:50%;top:calc(14px + env(safe-area-inset-top));transform:translateX(-50%);background:var(--card2);border:1px solid var(--line);padding:10px 16px;border-radius:12px;z-index:99;max-width:90vw;transition:opacity .3s}
 #toast.bad{border-color:var(--danger)}
 </style>
@@ -93,6 +106,7 @@ video{width:100%;border-radius:12px;background:#000;max-height:70vh}
   <p class="muted" id="hello"></p>
 
   <div id="tab-me"></div>
+  <div id="tab-feed" class="hidden"></div>
   <div id="tab-friends" class="hidden"></div>
   <div id="tab-share" class="hidden"></div>
 </section>
@@ -100,6 +114,7 @@ video{width:100%;border-radius:12px;background:#000;max-height:70vh}
 <button class="fab hidden" id="fab" aria-label="Neuer Eintrag">+</button>
 <nav id="nav" class="hidden">
   <button data-tab="me" class="on"><span class="i">🏋️</span>Meine PRs</button>
+  <button data-tab="feed"><span class="i">👥</span>Freunde</button>
   <button data-tab="friends"><span class="i">🏆</span>Rangliste</button>
   <button data-tab="share"><span class="i">🤝</span>Teilen</button>
 </nav>
@@ -118,8 +133,8 @@ video{width:100%;border-radius:12px;background:#000;max-height:70vh}
     <input id="fDate" type="date" required>
     <label>Notiz (optional)</label>
     <input id="fNote" maxlength="300" placeholder="z. B. mit Gürtel, Wettkampf …">
-    <label>Video (optional – große Videos werden automatisch auf 720p verkleinert)</label>
-    <input id="fVideo" type="file" accept="video/*">
+    <label>Video oder Foto (optional – wird automatisch verkleinert)</label>
+    <input id="fVideo" type="file" accept="video/*,image/*">
     <div id="cmpBox" class="hidden" style="margin-bottom:12px">
       <canvas id="cmpCanvas" style="width:100%;max-height:30vh;object-fit:contain;border-radius:12px;background:#000;display:block"></canvas>
       <div style="height:6px;background:var(--card2);border-radius:3px;margin-top:8px;overflow:hidden"><div id="cmpBar" style="height:100%;width:0;background:var(--accent);transition:width .3s"></div></div>
