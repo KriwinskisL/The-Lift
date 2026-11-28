@@ -230,7 +230,7 @@ $('#forgot').onclick = async e => {
 
 $('#logout').onclick = () => sb.auth.signOut();
 
-let currentUid = null;
+let currentUid; // undefined = noch unbekannt, damit auch "nicht angemeldet" einmal angezeigt wird
 sb.auth.onAuthStateChange((event, session) => {
   if (event === 'PASSWORD_RECOVERY') {
     setTimeout(async () => {
@@ -464,10 +464,10 @@ $('#addForm').onsubmit = async e => {
 };
 
 setMode(false);
-if (SUPABASE_URL.includes('DEIN-PROJEKT')) {
-  $('#auth').classList.remove('hidden');
-  toast('Trage oben im Code deine Supabase-URL und den Anon-Key ein.', true);
-}
+// Sicherheitsnetz: falls nach 3 s noch nichts angezeigt wird, Login einblenden
+setTimeout(() => {
+  if ($('#auth').classList.contains('hidden') && $('#app').classList.contains('hidden')) showAuth();
+}, 3000);
 </script>
 </body>
 </html>
