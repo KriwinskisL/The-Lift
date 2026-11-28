@@ -54,6 +54,9 @@ nav{position:fixed;bottom:0;left:0;right:0;background:rgba(14,15,18,.95);backdro
 nav button{flex:1;background:none;color:var(--muted);font-size:13px;padding:8px 4px}
 nav button .i{display:block;font-size:20px}
 nav button.on{color:var(--accent)}
+nav button{position:relative}
+.dot{position:absolute;top:2px;left:calc(50% + 6px);background:var(--danger);color:#fff;font-size:11px;font-weight:700;min-width:18px;height:18px;line-height:18px;border-radius:9px;padding:0 5px;text-align:center}
+.newtag{display:inline-block;font-size:11px;font-weight:700;background:var(--danger);color:#fff;border-radius:6px;padding:1px 6px;margin-right:6px;vertical-align:1px}
 .fab{position:fixed;right:18px;bottom:calc(86px + env(safe-area-inset-bottom));width:58px;height:58px;border-radius:50%;background:var(--accent);color:#fff;font-size:30px;padding:0;box-shadow:0 6px 20px rgba(255,90,31,.4)}
 dialog{background:var(--card);color:var(--text);border:1px solid var(--line);border-radius:18px;padding:18px;width:min(520px,94vw);max-height:90vh}
 dialog::backdrop{background:rgba(0,0,0,.65)}
@@ -127,7 +130,7 @@ details summary{cursor:pointer;color:var(--muted);font-size:14px;padding:8px 0 0
 <button class="fab hidden" id="fab" aria-label="Neuer Eintrag">+</button>
 <nav id="nav" class="hidden">
   <button data-tab="me" class="on"><span class="i">🏋️</span>Meine PRs</button>
-  <button data-tab="feed"><span class="i">👥</span>Freunde</button>
+  <button data-tab="feed"><span class="i">👥</span>Freunde<span class="dot hidden" id="feedDot"></span></button>
   <button data-tab="friends"><span class="i">🏆</span>Rangliste</button>
   <button data-tab="share"><span class="i">🤝</span>Teilen</button>
 </nav>
@@ -301,7 +304,7 @@ sb.auth.onAuthStateChange((event, session) => {
 });
 
 function showAuth() {
-  me = null; lifts = []; sharesOut = []; sharesIn = []; goals = [];
+  me = null; lifts = []; sharesOut = []; sharesIn = []; goals = []; showDot(0);
   $('#auth').classList.remove('hidden');
   ['#app', '#nav', '#fab'].forEach(s => $(s).classList.add('hidden'));
 }
@@ -577,6 +580,38 @@ function renderMe() {
   mountCharts($('#tab-me'));
 }
 
+// ---------- Neuigkeiten-Zähler am Freunde-Knopf ----------
+// Merkt sich pro Gerät, bis wann du den Feed gesehen hast.
+const seenKey = () => 'thelift.feedSeen.' + me.id;
+function getSeen() { try { return localStorage.getItem(seenKey()); } catch { return null; } }
+function setSeen(v) { try { localStorage.setItem(seenKey(), v); } catch { } }
+let seenAtOpen = null; // Stand beim Öffnen des Feeds → „Neu“-Markierung
+const friendRows = () => lifts.filter(r => r.user_id !== me.id);
+const latestFriendTs = () => friendRows().reduce((m, r) => !m || new Date(r.created_at) > new Date(m) ? r.created_at : m, null);
+function showDot(n) {
+  const d = $('#feedDot');
+  d.textContent = n > 9 ? '9+' : n;
+  d.classList.toggle('hidden', !n);
+  try { n ? navigator.setAppBadge?.(n) : navigator.clearAppBadge?.(); } catch { }
+}
+function markFeedSeen() { const t = latestFriendTs(); if (t) setSeen(t); showDot(0); }
+function updateFeedDot() {
+  if (!getSeen()) { setSeen(latestFriendTs() || new Date().toISOString()); } // erster Start: keine Flut
+  if (tab === 'feed') return markFeedSeen();
+  const seen = new Date(getSeen());
+  showDot(friendRows().filter(r => new Date(r.created_at) > seen).length);
+}
+// Leise im Hintergrund nachsehen, ohne die Seite neu aufzubauen (laufende Videos bleiben)
+async function checkNew() {
+  if (!me || document.hidden || !sharesIn.length) return;
+  const seen = getSeen(); if (!seen) return;
+  const { count, error } = await sb.from('lifts').select('id', { count: 'exact', head: true })
+    .in('user_id', sharesIn.map(s => s.id)).gt('created_at', seen);
+  if (!error) showDot(count || 0);
+}
+setInterval(checkNew, 60000);
+document.addEventListener('visibilitychange', () => { if (!document.hidden && me) (tab === 'feed' ? checkNew() : loadAll()); });
+
 let feedLimit = 30;
 function renderFeed() {
   const el = $('#tab-feed');
@@ -597,7 +632,7 @@ function renderFeed() {
     return `
     <div class="card post">
       <div class="head">
-        <div class="row" style="justify-content:space-between"><span class="who" data-friend="${r.user_id}" style="cursor:pointer">@${esc(names[r.user_id] ?? '?')}</span><span class="muted" style="flex:0 0 auto;text-align:right">${relTime(r.created_at)}</span></div>
+        <div class="row" style="justify-content:space-between"><span>${seenAtOpen && new Date(r.created_at) > new Date(seenAtOpen) ? '<span class="newtag">Neu</span>' : ''}<span class="who" data-friend="${r.user_id}" style="cursor:pointer">@${esc(names[r.user_id] ?? '?')}</span></span><span class="muted" style="flex:0 0 auto;text-align:right">${relTime(r.created_at)}</span></div>
         <div class="what">${LIFTS[r.lift]} · ${kg(r.weight_kg)} kg × ${r.reps}${flags.has(r.id) ? '<span class="badge">PR</span>' : ''}</div>
         ${g ? `<div style="margin-top:4px;color:var(--ok);font-weight:700">🎯 Ziel erreicht: ${kg(g.target_kg)} kg</div>` : ''}
       </div>
@@ -658,9 +693,10 @@ function renderShare() {
   };
 }
 
-function render() { if (!me) return; computeGoalHits(); renderMe(); renderFeed(); renderFriends(); renderShare(); }
+function render() { if (!me) return; computeGoalHits(); renderMe(); renderFeed(); renderFriends(); renderShare(); updateFeedDot(); }
 
 function showTab(t) {
+  if (t === 'feed' && tab !== 'feed') seenAtOpen = getSeen();
   tab = t;
   ['me', 'feed', 'friends', 'share'].forEach(x => $('#tab-' + x).classList.toggle('hidden', x !== t));
   document.querySelectorAll('nav button').forEach(b => b.classList.toggle('on', b.dataset.tab === t));
