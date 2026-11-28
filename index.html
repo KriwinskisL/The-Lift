@@ -118,8 +118,13 @@ video{width:100%;border-radius:12px;background:#000;max-height:70vh}
     <input id="fDate" type="date" required>
     <label>Notiz (optional)</label>
     <input id="fNote" maxlength="300" placeholder="z. B. mit Gürtel, Wettkampf …">
-    <label>Video (optional, max. 50 MB)</label>
+    <label>Video (optional – große Videos werden automatisch auf 720p verkleinert)</label>
     <input id="fVideo" type="file" accept="video/*">
+    <div id="cmpBox" class="hidden" style="margin-bottom:12px">
+      <canvas id="cmpCanvas" style="width:100%;max-height:30vh;object-fit:contain;border-radius:12px;background:#000;display:block"></canvas>
+      <div style="height:6px;background:var(--card2);border-radius:3px;margin-top:8px;overflow:hidden"><div id="cmpBar" style="height:100%;width:0;background:var(--accent);transition:width .3s"></div></div>
+      <p class="muted" style="margin:6px 0 0">Bitte Bildschirm anlassen und die App nicht verlassen – das dauert etwa so lange wie das Video.</p>
+    </div>
     <div class="row">
       <button type="button" id="addCancel">Abbrechen</button>
       <button type="submit" class="primary" id="addSave">Speichern</button>
@@ -423,18 +428,121 @@ $('#fab').onclick = () => {
 };
 $('#addCancel').onclick = () => $('#addDlg').close();
 
+// ---------- Video-Komprimierung (auf max. 720p, direkt im Browser) ----------
+const SKIP_BELOW = 15 * 1024 * 1024;   // kleine Videos unverändert hochladen
+const TARGET_BYTES = 40 * 1024 * 1024; // Ziel: sicher unter dem 50-MB-Limit
+const MAX_SIDE = 1280;                 // 720p (lange Seite 1280 px)
+
+function pickMime() {
+  if (!window.MediaRecorder) return null;
+  return ['video/mp4;codecs=avc1.42E01E,mp4a.40.2', 'video/mp4', 'video/webm;codecs=vp9,opus', 'video/webm;codecs=vp8,opus', 'video/webm']
+    .find(m => MediaRecorder.isTypeSupported(m)) || null;
+}
+
+function compressVideo(file, audioCtx, onProgress) {
+  return new Promise((resolve, reject) => {
+    const mime = pickMime();
+    if (!mime || !HTMLCanvasElement.prototype.captureStream) return reject(new Error('Dein Browser kann keine Videos komprimieren'));
+
+    const url = URL.createObjectURL(file);
+    const video = document.createElement('video');
+    video.playsInline = true; video.preload = 'auto'; video.src = url;
+    video.style.cssText = 'position:fixed;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none';
+    document.body.appendChild(video);
+
+    const canvas = $('#cmpCanvas');
+    const ctx = canvas.getContext('2d');
+    let recorder, done = false, lastPct = -1;
+
+    const cleanup = () => { done = true; video.pause(); video.remove(); URL.revokeObjectURL(url); };
+    const fail = err => { if (!done) { cleanup(); reject(err); } };
+
+    video.onerror = () => fail(new Error('Video konnte nicht gelesen werden'));
+    video.onloadedmetadata = async () => {
+      try {
+        const scale = Math.min(1, MAX_SIDE / Math.max(video.videoWidth, video.videoHeight));
+        canvas.width = Math.round(video.videoWidth * scale / 2) * 2;
+        canvas.height = Math.round(video.videoHeight * scale / 2) * 2;
+        const dur = isFinite(video.duration) ? video.duration : 60;
+
+        // Bitrate so wählen, dass das Ergebnis ~40 MB nicht überschreitet
+        const vbps = Math.max(600_000, Math.min(2_500_000, (TARGET_BYTES * 8) / dur - 96_000));
+
+        const stream = canvas.captureStream(30);
+        if (audioCtx) {
+          try {
+            const src = audioCtx.createMediaElementSource(video);
+            const dest = audioCtx.createMediaStreamDestination();
+            src.connect(dest);
+            dest.stream.getAudioTracks().forEach(t => stream.addTrack(t));
+          } catch { /* ohne Ton weiter */ }
+        }
+
+        const chunks = [];
+        recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: vbps, audioBitsPerSecond: 96_000 });
+        recorder.ondataavailable = e => e.data.size && chunks.push(e.data);
+        recorder.onstop = () => {
+          cleanup();
+          const type = mime.split(';')[0];
+          resolve(new Blob(chunks, { type }));
+        };
+        recorder.onerror = e => fail(e.error || new Error('Aufnahme fehlgeschlagen'));
+
+        const draw = () => {
+          if (done) return;
+          ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+          const pct = Math.min(99, Math.floor(video.currentTime / dur * 100));
+          if (pct !== lastPct) { lastPct = pct; onProgress(pct); }
+          if (video.requestVideoFrameCallback) video.requestVideoFrameCallback(draw);
+          else requestAnimationFrame(draw);
+        };
+
+        video.onended = () => { if (recorder.state !== 'inactive') recorder.stop(); };
+        ctx.drawImage(video, 0, 0, canvas.width, canvas.height);
+        recorder.start(1000);
+        try { await video.play(); }
+        catch { video.muted = true; await video.play(); } // falls Ton blockiert wird: ohne Ton
+        draw();
+      } catch (err) { fail(err); }
+    };
+  });
+}
+
 $('#addForm').onsubmit = async e => {
   e.preventDefault();
   const btn = $('#addSave'); btn.disabled = true;
+  $('#addCancel').disabled = true;
   const file = $('#fVideo').files[0];
+  // AudioContext muss direkt beim Tippen entstehen (iOS), sonst gibt es keinen Ton
+  let audioCtx = null;
+  if (file && file.size > SKIP_BELOW && (window.AudioContext || window.webkitAudioContext)) {
+    try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume(); } catch { }
+  }
   let video_path = null;
   try {
     if (file) {
-      if (file.size > MAX_VIDEO) throw new Error(`Video ist ${(file.size / 1048576).toFixed(0)} MB groß – max. 50 MB. Tipp: kürzer schneiden oder in 1080p aufnehmen.`);
-      btn.textContent = 'Video lädt hoch …';
-      const ext = (file.name.split('.').pop() || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '');
+      let upload = file;
+      if (file.size > SKIP_BELOW) {
+        $('#cmpBox').classList.remove('hidden');
+        btn.textContent = 'Komprimiere … 0 %';
+        try {
+          const small = await compressVideo(file, audioCtx, pct => {
+            btn.textContent = `Komprimiere … ${pct} %`;
+            $('#cmpBar').style.width = pct + '%';
+          });
+          if (small.size < file.size) upload = small;
+        } catch (err) {
+          if (file.size > MAX_VIDEO) throw new Error('Komprimieren hat nicht geklappt (' + errMsg(err) + ') und das Video ist über 50 MB.');
+        }
+      }
+      if (upload.size > MAX_VIDEO) throw new Error(`Video ist auch komprimiert noch ${(upload.size / 1048576).toFixed(0)} MB groß – bitte kürzer schneiden.`);
+      btn.textContent = `Video lädt hoch (${(upload.size / 1048576).toFixed(1)} MB) …`;
+      const type = (upload.type || 'video/mp4').split(';')[0];
+      const ext = upload === file
+        ? (file.name.split('.').pop() || 'mp4').toLowerCase().replace(/[^a-z0-9]/g, '')
+        : (type.includes('webm') ? 'webm' : 'mp4');
       video_path = `${me.id}/${crypto.randomUUID()}.${ext}`;
-      const { error } = await sb.storage.from('pr-videos').upload(video_path, file, { contentType: file.type || 'video/mp4' });
+      const { error } = await sb.storage.from('pr-videos').upload(video_path, upload, { contentType: type });
       if (error) throw error;
     }
     btn.textContent = 'Speichern …';
@@ -460,6 +568,9 @@ $('#addForm').onsubmit = async e => {
     toast(errMsg(err), true);
   } finally {
     btn.disabled = false; btn.textContent = 'Speichern';
+    $('#addCancel').disabled = false;
+    $('#cmpBox').classList.add('hidden'); $('#cmpBar').style.width = '0';
+    if (audioCtx) audioCtx.close().catch(() => { });
   }
 };
 
