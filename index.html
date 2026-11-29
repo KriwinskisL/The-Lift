@@ -228,6 +228,7 @@ input[type=range]{padding:0;margin:10px 0 14px;accent-color:var(--accent);backgr
       <select id="hEx"><option value="deadlift">Kreuzheben – oben halten</option><option value="bench">Bankdrücken – Arme gestreckt halten</option><option value="farmer">Farmer's Hold – Gesamtgewicht</option></select>
       <label>Gewicht (kg)</label>
       <input id="hWeight" type="number" inputmode="decimal" step="0.5" min="0.5" max="999">
+      <label style="display:flex;gap:10px;align-items:center;font-size:15px;color:var(--text);margin:2px 0 14px"><input id="hTpl" type="checkbox" checked style="width:22px;height:22px;margin:0;accent-color:var(--accent)"> Chester-Vorlage als Intro &amp; Overlay</label>
       <label>Aufnahme stoppt automatisch nach</label>
       <select id="hAuto"><option value="25">25 Sekunden</option><option value="40" selected>40 Sekunden</option><option value="90">90 Sekunden</option><option value="0">gar nicht (selbst stoppen)</option></select>
       <details style="margin-bottom:12px">
@@ -1045,6 +1046,42 @@ recVideo.playsInline = true; recVideo.muted = true; recVideo.setAttribute('plays
 recVideo.style.cssText = 'position:fixed;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none';
 document.body.appendChild(recVideo);
 
+// Chester-Vorlage: schwarzer Hintergrund wird per „screen“ durchsichtig
+const TPL_URL = 'chester-vorlage.mp4';
+const TPL_HOLD = 7.1; // ab hier steht „HOLD!!!“ im Bild → Timer startet
+const tplVideo = document.createElement('video');
+tplVideo.muted = true; tplVideo.playsInline = true; tplVideo.setAttribute('playsinline', ''); tplVideo.preload = 'auto';
+tplVideo.style.cssText = recVideo.style.cssText;
+document.body.appendChild(tplVideo);
+function loadTpl() { if (!tplVideo.src) { tplVideo.src = TPL_URL; tplVideo.load(); } }
+
+// Schwarz wird durchsichtig (Luma-Key), Farben bleiben kräftig
+const tplCv = document.createElement('canvas'), tplCx = tplCv.getContext('2d', { willReadFrequently: true });
+let tplLastT = -1;
+function keyTplFrame() {
+  const tw = tplVideo.videoWidth, th = tplVideo.videoHeight;
+  if (tplCv.width !== tw) { tplCv.width = tw; tplCv.height = th; }
+  if (tplVideo.currentTime === tplLastT) return;
+  tplLastT = tplVideo.currentTime;
+  tplCx.drawImage(tplVideo, 0, 0);
+  const img = tplCx.getImageData(0, 0, tw, th), d = img.data;
+  for (let i = 0; i < d.length; i += 4) {
+    const m = Math.max(d[i], d[i + 1], d[i + 2]);
+    if (m < 18) { d[i + 3] = 0; continue; }
+    const a = Math.min(255, (m - 18) * 2.4);
+    const k = 255 / m; // Farbe aufhellen, damit sie trotz Transparenz satt bleibt
+    d[i] = Math.min(255, d[i] * k); d[i + 1] = Math.min(255, d[i + 1] * k); d[i + 2] = Math.min(255, d[i + 2] * k); d[i + 3] = a;
+  }
+  tplCx.putImageData(img, 0, 0);
+}
+function drawTpl(x, W, H) {
+  if (!REC.tplOn || tplVideo.readyState < 2 || tplVideo.ended) return;
+  keyTplFrame();
+  const tw = tplCv.width, th = tplCv.height;
+  const sc = (W < H ? Math.max : Math.min)(W / tw, H / th), dw = tw * sc, dh = th * sc; // hochkant füllen, quer ganz zeigen
+  x.drawImage(tplCv, (W - dw) / 2, (H - dh) / 2, dw, dh);
+}
+
 function recBeep(freq = 880, dur = .12, vol = .3) {
   const c = REC.ctx; if (!c) return;
   const o = c.createOscillator(), g = c.createGain();
@@ -1093,13 +1130,17 @@ function recDraw() {
   x.font = font(700, 4.2 * u);
   const label = REC.opts.label;
   const lw = x.measureText(label).width + 5 * u;
-  x.fillStyle = 'rgba(0,0,0,.55)'; roundRect(x, 3 * u, 3 * u, lw, 8 * u, 2 * u); x.fill();
-  x.fillStyle = '#fff'; x.textBaseline = 'middle'; x.textAlign = 'left'; x.fillText(label, 5.5 * u, 7 * u);
+  const ly = REC.tplOn || REC.opts.tpl && REC.phase !== 'idle' && REC.opts.mode === 'hold' ? H - 11 * u - 6 * u : 3 * u; // mit Vorlage unten, damit „HOLD!!!“ frei bleibt
+  x.fillStyle = 'rgba(0,0,0,.55)'; roundRect(x, 3 * u, ly, lw, 8 * u, 2 * u); x.fill();
+  x.fillStyle = '#fff'; x.textBaseline = 'middle'; x.textAlign = 'left'; x.fillText(label, 5.5 * u, ly + 4 * u);
   // Wasserzeichen
   x.font = font(800, 3.6 * u); x.textAlign = 'right'; x.fillStyle = 'rgba(255,255,255,.75)';
   x.fillText('The ', W - 3 * u - x.measureText('Lift').width, H - 4 * u);
   x.fillStyle = 'rgba(255,90,31,.9)'; x.fillText('Lift', W - 3 * u, H - 4 * u);
 
+  drawTpl(x, W, H);
+  // Intro der Vorlage: Timer startet, sobald „HOLD!!!“ erscheint
+  if (REC.phase === 'intro' && tplVideo.currentTime >= TPL_HOLD) recGo();
   // Countdown
   if (REC.phase === 'countdown') {
     const left = 3 - (now - REC.cd0) / 1000;
@@ -1119,7 +1160,7 @@ function recDraw() {
       if (REC.opts.autoStop && t >= REC.opts.autoStop) recStop();
     }
     if (REC.opts.mode === 'hold') {
-      const cx = W / 2, cy = 25 * u, r = 15 * u, ok = t >= CHESTER;
+      const cx = W / 2, cy = (REC.tplOn ? 42 : 25) * u, r = 15 * u, ok = t >= CHESTER;
       x.fillStyle = 'rgba(0,0,0,.55)'; x.beginPath(); x.arc(cx, cy, r + 3 * u, 0, Math.PI * 2); x.fill();
       x.lineWidth = 2.6 * u; x.strokeStyle = 'rgba(255,255,255,.25)'; x.beginPath(); x.arc(cx, cy, r, 0, Math.PI * 2); x.stroke();
       x.strokeStyle = ok ? '#3ecf8e' : '#ff5a1f'; x.lineCap = 'round';
@@ -1153,7 +1194,12 @@ function recStart() {
   REC.recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 2_500_000, audioBitsPerSecond: 128_000 });
   REC.recorder.ondataavailable = e => e.data.size && REC.chunks.push(e.data);
   REC.recorder.start(1000);
-  REC.phase = 'countdown'; REC.cd0 = performance.now();
+  REC.tplOn = REC.opts.mode === 'hold' && REC.opts.tpl && tplVideo.readyState >= 2;
+  if (REC.tplOn) {
+    REC.phase = 'intro';
+    tplVideo.currentTime = 0; tplLastT = -1;
+    tplVideo.play().catch(() => { REC.tplOn = false; REC.phase = 'countdown'; REC.cd0 = performance.now(); });
+  } else { REC.phase = 'countdown'; REC.cd0 = performance.now(); }
   $('#recBtn').classList.add('on'); $('#recFlip').classList.add('hidden');
   navigator.wakeLock?.request('screen').then(l => REC.wake = l).catch(() => { });
 }
@@ -1173,6 +1219,7 @@ function recStop() {
   REC.seconds = REC.phase === 'running' ? Math.round((performance.now() - REC.t0) / 100) / 10 : 0;
   REC.phase = 'stopped';
   try { REC.songSrc?.stop(); } catch { } REC.songSrc = null;
+  REC.tplOn = false; tplVideo.pause();
   REC.wake?.release().catch(() => { }); REC.wake = null;
   REC.recorder.onstop = () => {
     REC.blob = new Blob(REC.chunks, { type: REC.mime.split(';')[0] });
@@ -1195,6 +1242,7 @@ async function recReset() {
 }
 function recClose(result) {
   cancelAnimationFrame(REC.raf);
+  REC.tplOn = false; tplVideo.pause();
   try { REC.songSrc?.stop(); } catch { }
   if (REC.recorder && REC.recorder.state !== 'inactive') { REC.recorder.onstop = null; REC.recorder.stop(); }
   REC.wake?.release().catch(() => { });
@@ -1210,7 +1258,8 @@ function openRecorder(opts) {
   const AC = window.AudioContext || window.webkitAudioContext;
   if (!navigator.mediaDevices?.getUserMedia || !AC) { toast('Kamera wird von diesem Browser nicht unterstützt', true); return Promise.resolve(null); }
   REC.ctx = new AC(); REC.ctx.resume();
-  REC.opts = opts; REC.phase = 'idle'; REC.song = null; REC.dest = null; REC.blob = null; REC.seconds = 0;
+  REC.opts = opts; REC.phase = 'idle'; REC.song = null; REC.dest = null; REC.tplOn = false;
+  if (opts.tpl) loadTpl(); REC.blob = null; REC.seconds = 0;
   $('#recBarDone').classList.add('hidden'); $('#recBarLive').classList.remove('hidden');
   $('#recBtn').classList.remove('on'); $('#recFlip').classList.remove('hidden');
   const c = $('#recCanvas'); c.width = 0;
@@ -1246,6 +1295,7 @@ function openHoldDlg() {
   if (holdsMissing) return toast('Für Chester Hold zuerst holds.sql in Supabase ausführen', true);
   $('#holdForm').reset(); holdBlob = null; $('#holdPrev').innerHTML = ''; holdStep(false);
   $('#holdDlg').showModal();
+  loadTpl(); // Vorlage schon mal laden
 }
 function holdShowResult(blob, seconds) {
   holdBlob = blob;
@@ -1269,7 +1319,7 @@ $('#holdCam').onclick = async () => {
   const m = mixGains(Number($('#hMix').value));
   const ex = $('#hEx').value;
   const res = await openRecorder({
-    mode: 'hold', label: `@${me.username} · ${HOLDEX[ex]} ${kg($('#hWeight').value.replace(',', '.'))} kg`,
+    mode: 'hold', tpl: $('#hTpl').checked, label: `@${me.username} · ${HOLDEX[ex]} ${kg($('#hWeight').value.replace(',', '.'))} kg`,
     autoStop: Number($('#hAuto').value), songFile: $('#hSong').files[0] || null,
     songStart: Number($('#hSongStart').value) || 0, music: m.music, orig: $('#hSong').files[0] ? m.orig : 1
   });
