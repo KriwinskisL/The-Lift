@@ -1197,11 +1197,19 @@ function recStart() {
   const fallback = () => { // Vorlage nicht verfügbar → normaler Countdown, Stopp nach 20 s
     if (REC.phase !== 'intro') return;
     REC.tplOn = false; REC.opts.autoStop = 20; REC.phase = 'countdown'; REC.cd0 = performance.now();
+    try { REC.tplSrc?.stop(); } catch { } REC.tplSrc = null;
   };
   if (REC.tplOn) {
     REC.phase = 'intro'; REC.introT0 = performance.now();
     tplVideo.currentTime = 0; tplLastT = -1;
-    tplVideo.play().catch(fallback);
+    tplVideo.play().then(() => {
+      if (!REC.tplAudio || REC.phase !== 'intro') return;
+      const src = REC.ctx.createBufferSource(), g = REC.ctx.createGain();
+      src.buffer = REC.tplAudio; g.gain.value = 1;
+      src.connect(g); g.connect(REC.dest); g.connect(REC.ctx.destination); // ins Video + zum Mithören
+      src.start(0, Math.max(0, tplVideo.currentTime));
+      REC.tplSrc = src;
+    }).catch(fallback);
     setTimeout(() => { if (REC.phase === 'intro' && tplVideo.currentTime < .2) fallback(); }, 4000);
   } else { REC.phase = 'countdown'; REC.cd0 = performance.now(); if (REC.opts.mode === 'hold' && !REC.opts.autoStop) REC.opts.autoStop = 20; }
   $('#recBtn').classList.add('on'); $('#recFlip').classList.add('hidden');
@@ -1224,6 +1232,7 @@ function recStop() {
   REC.phase = 'stopped';
   try { REC.songSrc?.stop(); } catch { } REC.songSrc = null;
   REC.tplOn = false; tplVideo.pause();
+  try { REC.tplSrc?.stop(); } catch { } REC.tplSrc = null;
   REC.wake?.release().catch(() => { }); REC.wake = null;
   REC.recorder.onstop = () => {
     REC.blob = new Blob(REC.chunks, { type: REC.mime.split(';')[0] });
@@ -1247,6 +1256,7 @@ async function recReset() {
 function recClose(result) {
   cancelAnimationFrame(REC.raf);
   REC.tplOn = false; tplVideo.pause();
+  try { REC.tplSrc?.stop(); } catch { } REC.tplSrc = null;
   try { REC.songSrc?.stop(); } catch { }
   if (REC.recorder && REC.recorder.state !== 'inactive') { REC.recorder.onstop = null; REC.recorder.stop(); }
   REC.wake?.release().catch(() => { });
@@ -1275,6 +1285,12 @@ function openRecorder(opts) {
     REC.resolve = resolve;
     try {
       if (opts.songFile) { $('#recMsg').textContent = 'Song wird geladen …'; REC.song = await readSong(opts.songFile, REC.ctx); }
+      if (opts.tpl) {
+        REC.tplAudio = null;
+        fetch(TPL_URL).then(r => r.arrayBuffer())
+          .then(buf => new Promise((res, rej) => REC.ctx.decodeAudioData(buf, res, rej)))
+          .then(b => { REC.tplAudio = b; }).catch(() => { });
+      }
       await startCamera();
     } catch (err) { $('#recMsg').textContent = errMsg(err); }
     REC.raf = requestAnimationFrame(recDraw);
