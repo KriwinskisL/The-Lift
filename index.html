@@ -229,18 +229,6 @@ input[type=range]{padding:0;margin:10px 0 14px;accent-color:var(--accent);backgr
       <label>Gewicht (kg)</label>
       <input id="hWeight" type="number" inputmode="decimal" step="0.5" min="0.5" max="999">
       <p class="muted" style="margin:-4px 0 14px">Die Aufnahme läuft mit dem Chester-Intro und endet automatisch, wenn die Vorlage vorbei ist.</p>
-      <details style="margin-bottom:12px">
-        <summary>🎵 Musik (optional)</summary>
-        <div style="margin-top:10px">
-          <label>Song vom Handy (z. B. MP3 aus der Dateien-App)</label>
-          <input id="hSong" type="file" accept="audio/*">
-          <div class="row">
-            <div><label>Start bei Sekunde</label><input id="hSongStart" type="number" inputmode="decimal" min="0" step="0.5" value="0"></div>
-            <div><label>Musik ⟷ Originalton</label><input id="hMix" type="range" min="0" max="100" value="70"></div>
-          </div>
-          <p class="muted" style="margin:-4px 0 0">Der Song startet, wenn der Timer losläuft – stell den Startpunkt also direkt auf den Scream. Songs aus Apple Music/Spotify gehen nicht.</p>
-        </div>
-      </details>
       <div class="row">
         <button type="button" id="holdCancel">Abbrechen</button>
         <button type="button" class="primary" id="holdCam">📷 Kamera starten</button>
@@ -1046,12 +1034,18 @@ document.body.appendChild(recVideo);
 
 // Chester-Vorlage: schwarzer Hintergrund wird per „screen“ durchsichtig
 const TPL_URL = 'chester-vorlage.mp4';
+const TPL_SOUND = 'chester-ton.mp3';
+let tplSoundBuf = null; // ArrayBuffer, wird früh geladen
+function loadTplSound() {
+  if (!tplSoundBuf) tplSoundBuf = fetch(TPL_SOUND, { cache: 'no-cache' }).then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); });
+  return tplSoundBuf;
+}
 const TPL_HOLD = 7.1; // ab hier steht „HOLD!!!“ im Bild → Timer startet
 const tplVideo = document.createElement('video');
 tplVideo.muted = true; tplVideo.playsInline = true; tplVideo.setAttribute('playsinline', ''); tplVideo.preload = 'auto';
 tplVideo.style.cssText = recVideo.style.cssText;
 document.body.appendChild(tplVideo);
-function loadTpl() { if (!tplVideo.src) { tplVideo.src = TPL_URL; tplVideo.load(); } }
+function loadTpl() { if (!tplVideo.src) { tplVideo.src = TPL_URL; tplVideo.load(); } loadTplSound().catch(() => { tplSoundBuf = null; }); }
 tplVideo.addEventListener('ended', () => { if (REC.tplOn && (REC.phase === 'running' || REC.phase === 'intro')) recStop(); });
 
 // Schwarz wird durchsichtig (Luma-Key), Farben bleiben kräftig
@@ -1271,6 +1265,7 @@ function recClose(result) {
 function openRecorder(opts) {
   const AC = window.AudioContext || window.webkitAudioContext;
   if (!navigator.mediaDevices?.getUserMedia || !AC) { toast('Kamera wird von diesem Browser nicht unterstützt', true); return Promise.resolve(null); }
+  try { if (navigator.audioSession) navigator.audioSession.type = 'play-and-record'; } catch { } // iOS: Ton trotz Stumm-Schalter + Mikro
   REC.ctx = new AC(); REC.ctx.resume();
   REC.opts = opts; REC.phase = 'idle'; REC.song = null; REC.dest = null; REC.tplOn = false;
   if (opts.tpl) {
@@ -1285,11 +1280,13 @@ function openRecorder(opts) {
     REC.resolve = resolve;
     try {
       if (opts.songFile) { $('#recMsg').textContent = 'Song wird geladen …'; REC.song = await readSong(opts.songFile, REC.ctx); }
+      REC.tplAudio = null;
       if (opts.tpl) {
-        REC.tplAudio = null;
-        fetch(TPL_URL).then(r => r.arrayBuffer())
-          .then(buf => new Promise((res, rej) => REC.ctx.decodeAudioData(buf, res, rej)))
-          .then(b => { REC.tplAudio = b; }).catch(() => { });
+        $('#recMsg').textContent = 'Vorlage wird geladen …';
+        try {
+          const buf = (await loadTplSound()).slice(0); // Kopie: decode „verbraucht“ den Buffer
+          REC.tplAudio = await new Promise((res, rej) => REC.ctx.decodeAudioData(buf, res, rej));
+        } catch { tplSoundBuf = null; toast('Ton der Vorlage konnte nicht geladen werden', true); }
       }
       await startCamera();
     } catch (err) { $('#recMsg').textContent = errMsg(err); }
@@ -1339,12 +1336,10 @@ function holdValid() {
 }
 $('#holdCam').onclick = async () => {
   if (!holdValid()) return;
-  const m = mixGains(Number($('#hMix').value));
   const ex = $('#hEx').value;
   const res = await openRecorder({
     mode: 'hold', tpl: true, label: `@${me.username} · ${HOLDEX[ex]} ${kg($('#hWeight').value.replace(',', '.'))} kg`,
-    autoStop: 0, songFile: $('#hSong').files[0] || null,
-    songStart: Number($('#hSongStart').value) || 0, music: m.music, orig: $('#hSong').files[0] ? m.orig : 1
+    autoStop: 0, songFile: null, songStart: 0, music: 0, orig: 1
   });
   if (res?.blob) holdShowResult(res.blob, res.seconds);
 };
