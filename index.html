@@ -91,6 +91,22 @@ video{width:100%;border-radius:12px;background:#000;max-height:70vh}
 .sechead{display:flex;justify-content:space-between;align-items:center;margin:24px 0 10px}
 .sechead h2{margin:0}
 details summary{cursor:pointer;color:var(--muted);font-size:14px;padding:8px 0 0}
+#recDlg{width:100vw;max-width:100vw;height:100vh;height:100dvh;max-height:none;margin:0;padding:0;border:0;border-radius:0;background:#000;overflow:hidden}
+#recDlg::backdrop{background:#000}
+.recwrap{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;background:#000}
+#recCanvas,#recPreview{max-width:100%;max-height:100%;width:auto;height:auto;border-radius:0;background:#000}
+.rectop{position:absolute;top:calc(10px + env(safe-area-inset-top));left:12px;right:12px;display:flex;justify-content:space-between;gap:8px}
+.rectop button{background:rgba(0,0,0,.55);color:#fff}
+.recbar{position:absolute;left:0;right:0;bottom:0;padding:18px 16px calc(18px + env(safe-area-inset-bottom));display:flex;gap:14px;justify-content:center;align-items:center;background:linear-gradient(transparent,rgba(0,0,0,.75))}
+.recbtn{width:76px;height:76px;border-radius:50%;background:transparent;border:5px solid #fff;padding:0;display:flex;align-items:center;justify-content:center}
+.recbtn i{display:block;width:56px;height:56px;border-radius:50%;background:#ff3b30;transition:all .2s}
+.recbtn.on i{width:30px;height:30px;border-radius:7px}
+#recMsg{position:absolute;left:16px;right:16px;top:45%;text-align:center;color:#fff;font-weight:600}
+.okc{color:var(--ok);font-weight:700}
+.chesterbadge{display:inline-block;font-size:11px;font-weight:700;background:var(--ok);color:#06210f;border-radius:6px;padding:1px 6px;margin-left:6px;vertical-align:2px}
+input[type=range]{padding:0;margin:10px 0 14px;accent-color:var(--accent);background:none;border:0}
+.camrow{display:flex;gap:8px;margin:-4px 0 12px}
+.camrow button{flex:1;font-size:15px}
 #confetti{position:fixed;inset:0;pointer-events:none;z-index:98}
 #toast{position:fixed;left:50%;top:calc(14px + env(safe-area-inset-top));transform:translateX(-50%);background:var(--card2);border:1px solid var(--line);padding:10px 16px;border-radius:12px;z-index:99;max-width:90vw;transition:opacity .3s}
 #toast.bad{border-color:var(--danger)}
@@ -158,6 +174,20 @@ details summary{cursor:pointer;color:var(--muted);font-size:14px;padding:8px 0 0
     <input id="fNote" maxlength="300" placeholder="z. B. mit Gürtel, Wettkampf …">
     <label>Video oder Foto (optional – wird automatisch verkleinert)</label>
     <input id="fVideo" type="file" accept="video/*,image/*">
+    <div class="camrow"><button type="button" id="fCam">📷 In der App filmen</button></div>
+    <div id="fRecInfo" class="card hidden" style="padding:10px 12px;display:flex;justify-content:space-between;align-items:center"></div>
+    <details id="fMusicBox" style="margin-bottom:12px">
+      <summary>🎵 Musik aufs Video legen (optional)</summary>
+      <div style="margin-top:10px">
+        <label>Song vom Handy (z. B. MP3 aus der Dateien-App)</label>
+        <input id="fSong" type="file" accept="audio/*">
+        <div class="row">
+          <div><label>Start bei Sekunde</label><input id="fSongStart" type="number" inputmode="decimal" min="0" step="0.5" value="0"></div>
+          <div><label>Musik ⟷ Originalton</label><input id="fMix" type="range" min="0" max="100" value="70"></div>
+        </div>
+        <p class="muted" style="margin:-4px 0 0">Songs aus Apple Music oder Spotify sind kopiergeschützt und gehen nicht.</p>
+      </div>
+    </details>
     <div id="cmpBox" class="hidden" style="margin-bottom:12px">
       <canvas id="cmpCanvas" style="width:100%;max-height:30vh;object-fit:contain;border-radius:12px;background:#000;display:block"></canvas>
       <div style="height:6px;background:var(--card2);border-radius:3px;margin-top:8px;overflow:hidden"><div id="cmpBar" style="height:100%;width:0;background:var(--accent);transition:width .3s"></div></div>
@@ -186,6 +216,71 @@ details summary{cursor:pointer;color:var(--muted);font-size:14px;padding:8px 0 0
       <button type="submit" class="primary" id="goalSave">Ziel setzen</button>
     </div>
   </form>
+</dialog>
+
+<!-- Chester Hold -->
+<dialog id="holdDlg">
+  <form id="holdForm" method="dialog">
+    <h2 style="margin-top:0">🎤 Chester Hold</h2>
+    <div id="holdSetup">
+      <p class="muted" style="margin-top:-4px">Halte das Gewicht so lange, wie Chester in „Given Up“ schreit: <b style="color:var(--text)">mindestens 17 Sekunden.</b></p>
+      <label>Übung</label>
+      <select id="hEx"><option value="deadlift">Kreuzheben – oben halten</option><option value="bench">Bankdrücken – Arme gestreckt halten</option><option value="farmer">Farmer's Hold – Gesamtgewicht</option></select>
+      <label>Gewicht (kg)</label>
+      <input id="hWeight" type="number" inputmode="decimal" step="0.5" min="0.5" max="999">
+      <label>Aufnahme stoppt automatisch nach</label>
+      <select id="hAuto"><option value="25">25 Sekunden</option><option value="40" selected>40 Sekunden</option><option value="90">90 Sekunden</option><option value="0">gar nicht (selbst stoppen)</option></select>
+      <details style="margin-bottom:12px">
+        <summary>🎵 Musik (optional)</summary>
+        <div style="margin-top:10px">
+          <label>Song vom Handy (z. B. MP3 aus der Dateien-App)</label>
+          <input id="hSong" type="file" accept="audio/*">
+          <div class="row">
+            <div><label>Start bei Sekunde</label><input id="hSongStart" type="number" inputmode="decimal" min="0" step="0.5" value="0"></div>
+            <div><label>Musik ⟷ Originalton</label><input id="hMix" type="range" min="0" max="100" value="70"></div>
+          </div>
+          <p class="muted" style="margin:-4px 0 0">Der Song startet, wenn der Timer losläuft – stell den Startpunkt also direkt auf den Scream. Songs aus Apple Music/Spotify gehen nicht.</p>
+        </div>
+      </details>
+      <div class="row">
+        <button type="button" id="holdCancel">Abbrechen</button>
+        <button type="button" class="primary" id="holdCam">📷 Kamera starten</button>
+      </div>
+      <p style="text-align:center;margin:12px 0 0"><a href="#" id="holdNoCam" class="muted">Ohne Video eintragen</a></p>
+    </div>
+    <div id="holdResult" class="hidden">
+      <div id="holdPrev" style="margin-bottom:12px"></div>
+      <div class="row">
+        <div><label>Gehalten (Sekunden)</label><input id="hSecs" type="number" inputmode="decimal" step="0.1" min="0.1" max="999"></div>
+        <div><label>Datum</label><input id="hDate" type="date"></div>
+      </div>
+      <p id="holdVerdict" style="margin:-4px 0 12px;font-weight:700"></p>
+      <label>Notiz (optional)</label>
+      <input id="hNote" maxlength="300" placeholder="z. B. mit Zughilfen">
+      <div class="row">
+        <button type="button" id="holdBack">Zurück</button>
+        <button type="submit" class="primary" id="holdSave">Speichern</button>
+      </div>
+    </div>
+  </form>
+</dialog>
+
+<!-- Kamera / Aufnahme -->
+<dialog id="recDlg">
+  <div class="recwrap">
+    <canvas id="recCanvas"></canvas>
+    <video id="recPreview" class="hidden" controls playsinline></video>
+  </div>
+  <div id="recMsg"></div>
+  <div class="rectop">
+    <button class="small" id="recClose">✕ Abbrechen</button>
+    <button class="small" id="recFlip">🔄 Kamera</button>
+  </div>
+  <div class="recbar" id="recBarLive"><button class="recbtn" id="recBtn" aria-label="Aufnahme"><i></i></button></div>
+  <div class="recbar hidden" id="recBarDone">
+    <button id="recAgain">↺ Nochmal</button>
+    <button class="primary" style="width:auto" id="recUse">✓ Übernehmen</button>
+  </div>
 </dialog>
 
 <!-- Video / Detail -->
@@ -219,6 +314,8 @@ let sharesOut = [];          // ich teile mit …
 let sharesIn = [];           // … teilt mit mir
 let goals = [];              // eigene + geteilte Ziele
 let goalsMissing = false;    // Tabelle noch nicht angelegt
+let holds = [];              // Chester-Hold-Versuche
+let holdsMissing = false;
 let tab = 'me';
 let signupMode = false;
 
@@ -311,7 +408,7 @@ sb.auth.onAuthStateChange((event, session) => {
 });
 
 function showAuth() {
-  me = null; lifts = []; sharesOut = []; sharesIn = []; goals = []; showDot(0);
+  me = null; lifts = []; sharesOut = []; sharesIn = []; goals = []; holds = []; showDot(0);
   $('#auth').classList.remove('hidden');
   ['#app', '#nav', '#fab'].forEach(s => $(s).classList.add('hidden'));
   $('#navAdmin').classList.add('hidden');
@@ -346,8 +443,13 @@ async function loadAll() {
 
   const { data: gs, error: e3 } = await sb.from('goals').select('*')
     .in('user_id', ids).order('created_at', { ascending: true });
-  goalsMissing = !!e3;
+  goalsMissing = e3 ? errMsg(e3) : false;
   goals = e3 ? [] : gs;
+
+  const { data: hs, error: e4 } = await sb.from('holds').select('*')
+    .in('user_id', ids).order('created_at', { ascending: false });
+  holdsMissing = e4 ? errMsg(e4) : false;
+  holds = e4 ? [] : hs;
   render();
 }
 
@@ -434,7 +536,7 @@ function goalRow(g, own) {
 }
 
 function goalsBlock(uid, own) {
-  if (own && goalsMissing) return `<div class="sechead"><h2>🎯 Ziele</h2></div><div class="card muted">Für Ziele fehlt noch die Tabelle in Supabase: Führe einmal <b>goals.sql</b> im SQL Editor aus.</div>`;
+  if (own && goalsMissing) return `<div class="sechead"><h2>🎯 Ziele</h2></div><div class="card muted">Für Ziele fehlt noch die Tabelle in Supabase: Führe einmal <b>goals.sql</b> im SQL Editor aus.<br><span style="font-size:12px">Meldung: ${esc(goalsMissing)}</span></div>`;
   const list = goalsOf(uid);
   const open = list.filter(g => !goalHit(g));
   const done = list.filter(g => goalHit(g)).sort((a, b) => byDate(goalHit(b), goalHit(a)));
@@ -545,6 +647,39 @@ function drawChart(box) {
   svg.addEventListener('pointermove', e => { if (e.pressure || e.pointerType === 'mouse') show(e); });
 }
 
+// ---------- Chester Hold ----------
+const CHESTER = 17; // Sekunden – so lange schreit Chester in „Given Up“
+const HOLDEX = { deadlift: 'Kreuzheben', bench: 'Bankdrücken', farmer: "Farmer's Hold" };
+const HORDER = ['deadlift', 'bench', 'farmer'];
+const sec = n => Number(n).toLocaleString('de-DE', { minimumFractionDigits: 1, maximumFractionDigits: 1 });
+const holdsOf = uid => holds.filter(h => h.user_id === uid);
+// Bester geschaffter Chester (≥ 17 s): schwerstes Gewicht, bei Gleichstand längere Zeit
+function bestHold(list, ex) {
+  return list.filter(h => h.exercise === ex && Number(h.seconds) >= CHESTER)
+    .sort((a, b) => b.weight_kg - a.weight_kg || b.seconds - a.seconds)[0] || null;
+}
+
+function holdsBlock(uid, own) {
+  if (own && holdsMissing) return `<div class="sechead"><h2>🎤 Chester Hold</h2></div><div class="card muted">Für Chester Hold fehlt noch die Tabelle: Führe einmal <b>holds.sql</b> im SQL Editor aus.<br><span style="font-size:12px">Meldung: ${esc(holdsMissing)}</span></div>`;
+  const list = holdsOf(uid);
+  if (!own && !list.length) return '';
+  const head = `<div class="sechead"><h2>🎤 Chester Hold</h2>${own ? '<button class="small" data-hold="1">Starten</button>' : ''}</div>`;
+  if (!list.length) return head + `<div class="card muted">So lange halten, wie Chester in „Given Up“ schreit: mindestens ${CHESTER} Sekunden. Tippe auf <b>Starten</b> – die App filmt mit eingeblendetem Timer.</div>`;
+  const bests = HORDER.map(ex => {
+    const b = bestHold(list, ex);
+    return `<div class="pr"><div class="l">${HOLDEX[ex]}</div><div class="w">${b ? kg(b.weight_kg) : '–'}</div><div class="s">${b ? `kg · ${sec(b.seconds)} s` : 'noch nicht geschafft'}</div></div>`;
+  }).join('');
+  const rows = list.slice(0, 10).map(h => `
+    <div class="entry"><div>
+      <div class="t">${HOLDEX[h.exercise]} · ${kg(h.weight_kg)} kg${Number(h.seconds) >= CHESTER ? '<span class="chesterbadge">✓ Chester</span>' : ''}</div>
+      <div class="muted">${sec(h.seconds)} s · ${date(h.performed_on)}${h.note ? ' · ' + esc(h.note) : ''}</div></div>
+      <div class="row" style="flex:0 0 auto">
+        ${h.video_path ? `<button class="small" data-video="${esc(h.video_path)}">▶︎ Video</button>` : ''}
+        ${own ? `<button class="small danger" data-holddel="${h.id}">✕</button>` : ''}
+      </div></div>`).join('');
+  return head + `<div class="prs" style="margin-bottom:12px">${bests}</div><div class="card">${rows}</div>`;
+}
+
 // ---------- Darstellung ----------
 function prCards(rows) {
   return `<div class="prs">${ORDER.map(l => {
@@ -585,7 +720,7 @@ function computeGoalHits() {
 
 function renderMe() {
   const rows = rowsOf(me.id);
-  $('#tab-me').innerHTML = prCards(rows) + goalsBlock(me.id, true) +
+  $('#tab-me').innerHTML = prCards(rows) + goalsBlock(me.id, true) + holdsBlock(me.id, true) +
     (rows.length ? chartBlock(me.id) + history(rows, true) : `<div class="card muted" style="margin-top:16px">Noch keine Einträge. Tippe auf <b>+</b>, um deinen ersten PR einzutragen.</div>`);
   mountCharts($('#tab-me'));
 }
@@ -596,7 +731,7 @@ const seenKey = () => 'thelift.feedSeen.' + me.id;
 function getSeen() { try { return localStorage.getItem(seenKey()); } catch { return null; } }
 function setSeen(v) { try { localStorage.setItem(seenKey(), v); } catch { } }
 let seenAtOpen = null; // Stand beim Öffnen des Feeds → „Neu“-Markierung
-const friendRows = () => lifts.filter(r => r.user_id !== me.id);
+const friendRows = () => [...lifts, ...holds].filter(r => r.user_id !== me.id);
 const latestFriendTs = () => friendRows().reduce((m, r) => !m || new Date(r.created_at) > new Date(m) ? r.created_at : m, null);
 function showDot(n) {
   const d = $('#feedDot');
@@ -615,9 +750,10 @@ function updateFeedDot() {
 async function checkNew() {
   if (!me || document.hidden || !sharesIn.length) return;
   const seen = getSeen(); if (!seen) return;
-  const { count, error } = await sb.from('lifts').select('id', { count: 'exact', head: true })
-    .in('user_id', sharesIn.map(s => s.id)).gt('created_at', seen);
-  if (!error) showDot(count || 0);
+  const ids = sharesIn.map(s => s.id);
+  const [a, b] = await Promise.all(['lifts', 'holds'].map(t =>
+    sb.from(t).select('id', { count: 'exact', head: true }).in('user_id', ids).gt('created_at', seen)));
+  if (!a.error) showDot((a.count || 0) + (b.error ? 0 : b.count || 0));
 }
 setInterval(checkNew, 60000);
 document.addEventListener('visibilitychange', () => { if (!document.hidden && me) (tab === 'feed' ? checkNew() : loadAll()); });
@@ -631,13 +767,26 @@ function renderFeed() {
   }
   const names = Object.fromEntries(sharesIn.map(s => [s.id, s.username]));
   const others = lifts.filter(r => r.user_id !== me.id);
-  if (!others.length) {
+  const otherHolds = holds.filter(h => h.user_id !== me.id).map(h => ({ ...h, kind: 'hold' }));
+  if (!others.length && !otherHolds.length) {
     el.innerHTML = `<div class="card muted">Deine Freunde haben noch nichts eingetragen.</div>`;
     return;
   }
   const flags = prFlags(others);
-  const items = [...others].sort((a, b) => b.created_at.localeCompare(a.created_at)).slice(0, feedLimit);
+  const all = [...others, ...otherHolds];
+  const items = all.sort((a, b) => new Date(b.created_at) - new Date(a.created_at)).slice(0, feedLimit);
   el.innerHTML = items.map(r => {
+    const isNew = seenAtOpen && new Date(r.created_at) > new Date(seenAtOpen);
+    if (r.kind === 'hold') return `
+    <div class="card post">
+      <div class="head">
+        <div class="row" style="justify-content:space-between"><span>${isNew ? '<span class="newtag">Neu</span>' : ''}<span class="who" data-friend="${r.user_id}" style="cursor:pointer">@${esc(names[r.user_id] ?? '?')}</span></span><span class="muted" style="flex:0 0 auto;text-align:right">${relTime(r.created_at)}</span></div>
+        <div class="what">🎤 ${HOLDEX[r.exercise]} · ${kg(r.weight_kg)} kg</div>
+        <div style="margin-top:4px" class="${Number(r.seconds) >= CHESTER ? 'okc' : 'muted'}">${sec(r.seconds)} s gehalten${Number(r.seconds) >= CHESTER ? ' · ✓ Chester geschafft' : ` · ${sec(CHESTER - r.seconds)} s zu kurz`}</div>
+      </div>
+      ${r.video_path ? `<div data-media="${esc(r.video_path)}" style="min-height:200px;background:#000"></div>` : ''}
+      <div class="meta muted">${date(r.performed_on)}${r.note ? ' · ' + esc(r.note) : ''}</div>
+    </div>`;
     const g = goalByHit[r.id];
     return `
     <div class="card post">
@@ -650,7 +799,7 @@ function renderFeed() {
       <div class="meta muted">${date(r.performed_on)}${r.note ? ' · ' + esc(r.note) : ''}</div>
     </div>`;
   }).join('')
-    + (others.length > feedLimit ? `<button style="width:100%" data-more="1">Ältere laden</button>` : '');
+    + (all.length > feedLimit ? `<button style="width:100%" data-more="1">Ältere laden</button>` : '');
   fillMedia(el);
 }
 
@@ -669,6 +818,15 @@ function renderFriends() {
     ${!sharesIn.length ? `<div class="card muted">Noch niemand teilt seine PRs mit dir. Sag deinen Freunden deinen Username: <b>@${esc(me.username)}</b></div>` : ''}
     <h2>Total</h2><div class="card board">${board('total')}</div>
     ${ORDER.map(l => `<h2>${LIFTS[l]}</h2><div class="card board">${board(l)}</div>`).join('')}
+    <h2 style="margin-top:32px">🎤 Chester Hold</h2>
+    <p class="muted" style="margin-top:-6px">Schwerstes Gewicht, mindestens ${CHESTER} Sekunden gehalten.</p>
+    ${HORDER.map(ex => {
+      const list = people.map(p => ({ ...p, h: bestHold(holdsOf(p.id), ex) })).filter(p => p.h)
+        .sort((a, b) => b.h.weight_kg - a.h.weight_kg || b.h.seconds - a.h.seconds);
+      return `<h2 style="font-size:16px">${HOLDEX[ex]}</h2><div class="card board">${list.length
+        ? `<ol>${list.map((p, i) => `<li class="${p.id === me.id ? 'me' : ''}"><span>${['🥇', '🥈', '🥉'][i] ?? (i + 1) + '.'} @${esc(p.username)}</span><span>${kg(p.h.weight_kg)} kg · ${sec(p.h.seconds)} s</span></li>`).join('')}</ol>`
+        : '<p class="muted" style="margin:0">Noch niemand hat es geschafft</p>'}</div>`;
+    }).join('')}
     ${sharesIn.length ? `<h2>Freunde</h2>${sharesIn.map(f => `
       <div class="card friend" data-friend="${f.id}"><span>@${esc(f.username)}</span><span class="muted">${kg(totalOf(rowsOf(f.id)))} kg ›</span></div>`).join('')}` : ''}`;
 }
@@ -744,7 +902,7 @@ document.querySelectorAll('nav button').forEach(b => b.onclick = () => { showTab
 
 // ---------- Klicks in Listen ----------
 document.addEventListener('click', async e => {
-  const el = e.target.closest('[data-video],[data-del],[data-unshare],[data-hide],[data-friend],[data-chartlift],[data-more],[data-addgoal],[data-goaldel]');
+  const el = e.target.closest('[data-video],[data-del],[data-unshare],[data-hide],[data-friend],[data-chartlift],[data-more],[data-addgoal],[data-goaldel],[data-hold],[data-holddel]');
   if (!el) return;
 
   if (el.dataset.chartlift) {
@@ -756,6 +914,17 @@ document.addEventListener('click', async e => {
   }
   else if (el.dataset.addgoal) {
     openGoalDlg();
+  }
+  else if (el.dataset.hold) {
+    openHoldDlg();
+  }
+  else if (el.dataset.holddel) {
+    const h = holds.find(x => x.id === el.dataset.holddel);
+    if (!h || !confirm(`Chester Hold „${HOLDEX[h.exercise]} ${kg(h.weight_kg)} kg, ${sec(h.seconds)} s“ löschen?`)) return;
+    if (h.video_path) await sb.storage.from('pr-videos').remove([h.video_path]);
+    const { error } = await sb.from('holds').delete().eq('id', h.id);
+    if (error) return toast(errMsg(error), true);
+    toast('Gelöscht'); loadAll();
   }
   else if (el.dataset.goaldel) {
     const g = goals.find(x => x.id === el.dataset.goaldel);
@@ -793,7 +962,7 @@ document.addEventListener('click', async e => {
     const f = sharesIn.find(x => x.id === el.dataset.friend);
     if (!f) return;
     const rows = rowsOf(f.id);
-    openView(`<h2 style="margin-top:0">@${esc(f.username)}</h2>${prCards(rows)}${goalsBlock(f.id, false)}${rows.length ? chartBlock(f.id) : ''}${history(rows, false) || '<p class="muted">Noch keine Einträge</p>'}`);
+    openView(`<h2 style="margin-top:0">@${esc(f.username)}</h2>${prCards(rows)}${goalsBlock(f.id, false)}${holdsBlock(f.id, false)}${rows.length ? chartBlock(f.id) : ''}${history(rows, false) || '<p class="muted">Noch keine Einträge</p>'}`);
     mountCharts($('#viewBody'));
   }
 });
@@ -802,7 +971,30 @@ function openView(html) { $('#viewBody').innerHTML = html; $('#viewDlg').showMod
 $('#viewClose').onclick = () => { $('#viewBody').innerHTML = ''; $('#viewDlg').close(); };
 
 // ---------- Neuer Eintrag ----------
+let recordedBlob = null; // Aufnahme aus der App für den neuen Eintrag
+function setRecorded(blob, seconds) {
+  recordedBlob = blob;
+  const box = $('#fRecInfo');
+  if (!blob) { box.classList.add('hidden'); box.innerHTML = ''; return; }
+  $('#fVideo').value = '';
+  box.innerHTML = `<span>🎥 Aufnahme aus der App${seconds ? ` (${Math.round(seconds)} s)` : ''}</span><button type="button" class="small danger" id="fRecDel">Entfernen</button>`;
+  box.classList.remove('hidden');
+  $('#fRecDel').onclick = () => setRecorded(null);
+}
+$('#fVideo').onchange = () => { if ($('#fVideo').files[0]) setRecorded(null); };
+$('#fCam').onclick = async () => {
+  const w = $('#fWeight').value.replace(',', '.'), reps = $('#fReps').value || 1;
+  const m = mixGains(Number($('#fMix').value));
+  const song = $('#fSong').files[0] || null;
+  const res = await openRecorder({
+    mode: 'lift', label: `@${me.username} · ${LIFTS[$('#fLift').value]}${w ? ` ${kg(w)} kg × ${reps}` : ''}`,
+    autoStop: 0, songFile: song, songStart: Number($('#fSongStart').value) || 0, music: m.music, orig: song ? m.orig : 1
+  });
+  if (res?.blob) setRecorded(res.blob, res.seconds);
+};
+
 $('#fab').onclick = () => {
+  setRecorded(null);
   $('#addForm').reset();
   $('#fReps').value = 1;
   $('#fDate').value = today();
@@ -838,6 +1030,287 @@ $('#goalForm').onsubmit = async e => {
   loadAll();
 };
 
+// ---------- Song laden ----------
+function readSong(file, ctx) {
+  return file.arrayBuffer().then(buf => new Promise((res, rej) =>
+    ctx.decodeAudioData(buf, res, () => rej(new Error('Song konnte nicht gelesen werden – nimm z. B. eine MP3')))));
+}
+const mixGains = v => ({ music: v / 100, orig: Math.min(1, (100 - v) / 50) }); // Regler 0–100
+
+// ---------- Kamera-Aufnahme mit Overlay ----------
+// mode 'hold': großer Timer mit 17-s-Ring · mode 'lift': kleine Zeitanzeige
+const REC = { facing: 'environment' };
+const recVideo = document.createElement('video');
+recVideo.playsInline = true; recVideo.muted = true; recVideo.setAttribute('playsinline', '');
+recVideo.style.cssText = 'position:fixed;left:0;top:0;width:2px;height:2px;opacity:0;pointer-events:none';
+document.body.appendChild(recVideo);
+
+function recBeep(freq = 880, dur = .12, vol = .3) {
+  const c = REC.ctx; if (!c) return;
+  const o = c.createOscillator(), g = c.createGain();
+  o.frequency.value = freq;
+  g.gain.setValueAtTime(vol, c.currentTime); g.gain.exponentialRampToValueAtTime(.001, c.currentTime + dur);
+  o.connect(g); g.connect(c.destination); if (REC.dest) g.connect(REC.dest);
+  o.start(); o.stop(c.currentTime + dur + .05);
+}
+function stopCamera() { REC.stream?.getTracks().forEach(t => t.stop()); REC.stream = null; }
+async function startCamera() {
+  stopCamera();
+  $('#recMsg').textContent = 'Kamera startet …';
+  try {
+    REC.stream = await navigator.mediaDevices.getUserMedia({
+      video: { facingMode: REC.facing, width: { ideal: 1280 }, height: { ideal: 720 } },
+      audio: { echoCancellation: true, noiseSuppression: false }
+    });
+  } catch (err) {
+    throw new Error('Kein Zugriff auf Kamera/Mikrofon. Erlaube es in den Einstellungen (Safari → Kamera/Mikrofon).');
+  }
+  recVideo.srcObject = REC.stream;
+  await recVideo.play().catch(() => { });
+  if (!recVideo.videoWidth) await new Promise(r => recVideo.addEventListener('loadedmetadata', r, { once: true }));
+  const c = $('#recCanvas');
+  const sc = Math.min(1, 1280 / Math.max(recVideo.videoWidth, recVideo.videoHeight));
+  c.width = Math.round(recVideo.videoWidth * sc / 2) * 2;
+  c.height = Math.round(recVideo.videoHeight * sc / 2) * 2;
+  const ctx = REC.ctx;
+  REC.dest = ctx.createMediaStreamDestination();
+  REC.micGain = ctx.createGain(); REC.micGain.gain.value = REC.opts.orig;
+  ctx.createMediaStreamSource(REC.stream).connect(REC.micGain);
+  REC.micGain.connect(REC.dest);
+  $('#recMsg').textContent = '';
+}
+
+function roundRect(x, X, Y, w, h, r) { x.beginPath(); x.moveTo(X + r, Y); x.arcTo(X + w, Y, X + w, Y + h, r); x.arcTo(X + w, Y + h, X, Y + h, r); x.arcTo(X, Y + h, X, Y, r); x.arcTo(X, Y, X + w, Y, r); x.closePath(); }
+
+function recDraw() {
+  const c = $('#recCanvas'), x = c.getContext('2d'), W = c.width, H = c.height;
+  if (!W) { REC.raf = requestAnimationFrame(recDraw); return; }
+  if (recVideo.readyState >= 2) x.drawImage(recVideo, 0, 0, W, H); else { x.fillStyle = '#000'; x.fillRect(0, 0, W, H); }
+  const u = Math.min(W, H) / 100, now = performance.now();
+  const font = (w, px) => `${w} ${px}px -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, sans-serif`;
+
+  // Beschriftung oben links
+  x.font = font(700, 4.2 * u);
+  const label = REC.opts.label;
+  const lw = x.measureText(label).width + 5 * u;
+  x.fillStyle = 'rgba(0,0,0,.55)'; roundRect(x, 3 * u, 3 * u, lw, 8 * u, 2 * u); x.fill();
+  x.fillStyle = '#fff'; x.textBaseline = 'middle'; x.textAlign = 'left'; x.fillText(label, 5.5 * u, 7 * u);
+  // Wasserzeichen
+  x.font = font(800, 3.6 * u); x.textAlign = 'right'; x.fillStyle = 'rgba(255,255,255,.75)';
+  x.fillText('The ', W - 3 * u - x.measureText('Lift').width, H - 4 * u);
+  x.fillStyle = 'rgba(255,90,31,.9)'; x.fillText('Lift', W - 3 * u, H - 4 * u);
+
+  // Countdown
+  if (REC.phase === 'countdown') {
+    const left = 3 - (now - REC.cd0) / 1000;
+    if (left <= 0) recGo();
+    else {
+      const n = Math.ceil(left);
+      if (n !== REC.lastCd) { REC.lastCd = n; recBeep(660, .1); }
+      x.font = font(900, 40 * u); x.textAlign = 'center'; x.fillStyle = 'rgba(0,0,0,.35)';
+      x.fillText(n, W / 2 + .8 * u, H / 2 + .8 * u); x.fillStyle = '#fff'; x.fillText(n, W / 2, H / 2);
+    }
+  }
+  // Timer
+  if (REC.phase === 'running' || REC.phase === 'stopped') {
+    const t = REC.phase === 'running' ? (now - REC.t0) / 1000 : REC.seconds;
+    if (REC.phase === 'running') {
+      if (REC.opts.mode === 'hold' && t >= CHESTER && !REC.hit) { REC.hit = true; recBeep(1320, .35, .4); setTimeout(() => recBeep(1760, .35, .4), 180); navigator.vibrate?.(200); }
+      if (REC.opts.autoStop && t >= REC.opts.autoStop) recStop();
+    }
+    if (REC.opts.mode === 'hold') {
+      const cx = W / 2, cy = 25 * u, r = 15 * u, ok = t >= CHESTER;
+      x.fillStyle = 'rgba(0,0,0,.55)'; x.beginPath(); x.arc(cx, cy, r + 3 * u, 0, Math.PI * 2); x.fill();
+      x.lineWidth = 2.6 * u; x.strokeStyle = 'rgba(255,255,255,.25)'; x.beginPath(); x.arc(cx, cy, r, 0, Math.PI * 2); x.stroke();
+      x.strokeStyle = ok ? '#3ecf8e' : '#ff5a1f'; x.lineCap = 'round';
+      x.beginPath(); x.arc(cx, cy, r, -Math.PI / 2, -Math.PI / 2 + Math.PI * 2 * Math.min(1, t / CHESTER)); x.stroke();
+      x.fillStyle = '#fff'; x.textAlign = 'center'; x.font = font(800, 10 * u);
+      x.fillText(t.toFixed(1), cx, cy - .5 * u);
+      x.font = font(600, 3.4 * u); x.fillStyle = 'rgba(255,255,255,.8)'; x.fillText(ok ? 'Sekunden' : `von ${CHESTER} s`, cx, cy + 7 * u);
+      if (ok) {
+        x.font = font(900, 6.5 * u); const msg = '✓ CHESTER!';
+        const mw = x.measureText(msg).width + 6 * u;
+        x.fillStyle = '#3ecf8e'; roundRect(x, cx - mw / 2, cy + r + 5 * u, mw, 10 * u, 3 * u); x.fill();
+        x.fillStyle = '#06210f'; x.fillText(msg, cx, cy + r + 10.2 * u);
+      }
+    } else {
+      const txt = `● ${Math.floor(t / 60)}:${String(Math.floor(t % 60)).padStart(2, '0')}`;
+      x.font = font(700, 4.2 * u); x.textAlign = 'right';
+      const tw = x.measureText(txt).width + 5 * u;
+      x.fillStyle = 'rgba(0,0,0,.55)'; roundRect(x, W - 3 * u - tw, 3 * u, tw, 8 * u, 2 * u); x.fill();
+      x.fillStyle = REC.phase === 'running' ? '#ff3b30' : '#fff'; x.fillText(txt, W - 5.5 * u, 7 * u);
+    }
+  }
+  REC.raf = requestAnimationFrame(recDraw);
+}
+
+function recStart() {
+  const mime = pickMime();
+  if (!mime || !HTMLCanvasElement.prototype.captureStream) return toast('Dein Browser kann hier nicht aufnehmen', true);
+  REC.mime = mime; REC.chunks = []; REC.hit = false; REC.lastCd = 0;
+  const stream = $('#recCanvas').captureStream(30);
+  REC.dest.stream.getAudioTracks().forEach(t => stream.addTrack(t));
+  REC.recorder = new MediaRecorder(stream, { mimeType: mime, videoBitsPerSecond: 2_500_000, audioBitsPerSecond: 128_000 });
+  REC.recorder.ondataavailable = e => e.data.size && REC.chunks.push(e.data);
+  REC.recorder.start(1000);
+  REC.phase = 'countdown'; REC.cd0 = performance.now();
+  $('#recBtn').classList.add('on'); $('#recFlip').classList.add('hidden');
+  navigator.wakeLock?.request('screen').then(l => REC.wake = l).catch(() => { });
+}
+function recGo() {
+  REC.phase = 'running'; REC.t0 = performance.now();
+  recBeep(1100, .3, .35);
+  if (REC.song) {
+    const src = REC.ctx.createBufferSource(), g = REC.ctx.createGain();
+    src.buffer = REC.song; g.gain.value = REC.opts.music;
+    src.connect(g); g.connect(REC.dest); g.connect(REC.ctx.destination); // ins Video + zum Mithören
+    src.start(0, Math.max(0, Math.min(REC.opts.songStart, REC.song.duration - .5)));
+    REC.songSrc = src;
+  }
+}
+function recStop() {
+  if (!REC.recorder || REC.recorder.state === 'inactive') return;
+  REC.seconds = REC.phase === 'running' ? Math.round((performance.now() - REC.t0) / 100) / 10 : 0;
+  REC.phase = 'stopped';
+  try { REC.songSrc?.stop(); } catch { } REC.songSrc = null;
+  REC.wake?.release().catch(() => { }); REC.wake = null;
+  REC.recorder.onstop = () => {
+    REC.blob = new Blob(REC.chunks, { type: REC.mime.split(';')[0] });
+    stopCamera();
+    const pv = $('#recPreview');
+    pv.src = URL.createObjectURL(REC.blob);
+    $('#recCanvas').classList.add('hidden'); pv.classList.remove('hidden');
+    $('#recBarLive').classList.add('hidden'); $('#recBarDone').classList.remove('hidden');
+  };
+  setTimeout(() => REC.recorder.stop(), 250); // letzte Frames mitnehmen
+}
+async function recReset() {
+  const pv = $('#recPreview');
+  if (pv.src) { URL.revokeObjectURL(pv.src); pv.removeAttribute('src'); pv.load(); }
+  pv.classList.add('hidden'); $('#recCanvas').classList.remove('hidden');
+  $('#recBarDone').classList.add('hidden'); $('#recBarLive').classList.remove('hidden');
+  $('#recBtn').classList.remove('on'); $('#recFlip').classList.remove('hidden');
+  REC.phase = 'idle'; REC.blob = null; REC.seconds = 0;
+  try { await startCamera(); } catch (err) { $('#recMsg').textContent = errMsg(err); }
+}
+function recClose(result) {
+  cancelAnimationFrame(REC.raf);
+  try { REC.songSrc?.stop(); } catch { }
+  if (REC.recorder && REC.recorder.state !== 'inactive') { REC.recorder.onstop = null; REC.recorder.stop(); }
+  REC.wake?.release().catch(() => { });
+  stopCamera();
+  const pv = $('#recPreview'); if (pv.src && !result) URL.revokeObjectURL(pv.src);
+  pv.removeAttribute('src'); pv.classList.add('hidden'); $('#recCanvas').classList.remove('hidden');
+  REC.ctx?.close().catch(() => { }); REC.ctx = null;
+  $('#recDlg').close();
+  const res = REC.resolve; REC.resolve = null; res?.(result || null);
+}
+// Muss direkt aus einem Tipp aufgerufen werden (iOS: Ton nur nach Nutzeraktion)
+function openRecorder(opts) {
+  const AC = window.AudioContext || window.webkitAudioContext;
+  if (!navigator.mediaDevices?.getUserMedia || !AC) { toast('Kamera wird von diesem Browser nicht unterstützt', true); return Promise.resolve(null); }
+  REC.ctx = new AC(); REC.ctx.resume();
+  REC.opts = opts; REC.phase = 'idle'; REC.song = null; REC.dest = null; REC.blob = null; REC.seconds = 0;
+  $('#recBarDone').classList.add('hidden'); $('#recBarLive').classList.remove('hidden');
+  $('#recBtn').classList.remove('on'); $('#recFlip').classList.remove('hidden');
+  const c = $('#recCanvas'); c.width = 0;
+  $('#recDlg').showModal();
+  return new Promise(async resolve => {
+    REC.resolve = resolve;
+    try {
+      if (opts.songFile) { $('#recMsg').textContent = 'Song wird geladen …'; REC.song = await readSong(opts.songFile, REC.ctx); }
+      await startCamera();
+    } catch (err) { $('#recMsg').textContent = errMsg(err); }
+    REC.raf = requestAnimationFrame(recDraw);
+  });
+}
+$('#recBtn').onclick = () => REC.phase === 'idle' ? (REC.dest ? recStart() : null) : recStop();
+$('#recFlip').onclick = async () => { REC.facing = REC.facing === 'environment' ? 'user' : 'environment'; try { await startCamera(); } catch (err) { $('#recMsg').textContent = errMsg(err); } };
+$('#recAgain').onclick = recReset;
+$('#recUse').onclick = () => recClose({ blob: REC.blob, seconds: REC.seconds });
+$('#recClose').onclick = () => recClose(null);
+$('#recDlg').addEventListener('cancel', e => { e.preventDefault(); recClose(null); });
+
+// ---------- Chester-Hold-Dialog ----------
+let holdBlob = null;
+function holdStep(result) {
+  $('#holdSetup').classList.toggle('hidden', result);
+  $('#holdResult').classList.toggle('hidden', !result);
+}
+function holdVerdict() {
+  const v = Number($('#hSecs').value.replace(',', '.')) || 0;
+  $('#holdVerdict').innerHTML = !v ? '' : v >= CHESTER ? '<span class="okc">✓ Chester geschafft! 🎤</span>'
+    : `<span class="muted">Noch ${sec(CHESTER - v)} s bis Chester</span>`;
+}
+function openHoldDlg() {
+  if (holdsMissing) return toast('Für Chester Hold zuerst holds.sql in Supabase ausführen', true);
+  $('#holdForm').reset(); holdBlob = null; $('#holdPrev').innerHTML = ''; holdStep(false);
+  $('#holdDlg').showModal();
+}
+function holdShowResult(blob, seconds) {
+  holdBlob = blob;
+  $('#holdPrev').innerHTML = blob ? `<video src="${URL.createObjectURL(blob)}" controls playsinline></video>` : '';
+  $('#hSecs').value = seconds ? seconds.toFixed(1) : '';
+  $('#hDate').value = today();
+  holdVerdict(); holdStep(true);
+  if (!seconds) $('#hSecs').focus();
+}
+$('#hSecs').oninput = holdVerdict;
+$('#holdCancel').onclick = () => $('#holdDlg').close();
+$('#holdBack').onclick = () => { holdBlob = null; $('#holdPrev').innerHTML = ''; holdStep(false); };
+$('#holdNoCam').onclick = e => { e.preventDefault(); if (!holdValid()) return; holdShowResult(null, 0); };
+function holdValid() {
+  const w = Number($('#hWeight').value.replace(',', '.'));
+  if (!w) { toast('Trag zuerst das Gewicht ein', true); $('#hWeight').focus(); return false; }
+  return true;
+}
+$('#holdCam').onclick = async () => {
+  if (!holdValid()) return;
+  const m = mixGains(Number($('#hMix').value));
+  const ex = $('#hEx').value;
+  const res = await openRecorder({
+    mode: 'hold', label: `@${me.username} · ${HOLDEX[ex]} ${kg($('#hWeight').value.replace(',', '.'))} kg`,
+    autoStop: Number($('#hAuto').value), songFile: $('#hSong').files[0] || null,
+    songStart: Number($('#hSongStart').value) || 0, music: m.music, orig: $('#hSong').files[0] ? m.orig : 1
+  });
+  if (res?.blob) holdShowResult(res.blob, res.seconds);
+};
+$('#holdForm').onsubmit = async e => {
+  e.preventDefault();
+  const seconds = Number($('#hSecs').value.replace(',', '.'));
+  if (!seconds || seconds <= 0) return toast('Wie viele Sekunden hast du gehalten?', true);
+  const btn = $('#holdSave'); btn.disabled = true; $('#holdBack').disabled = true;
+  let video_path = null;
+  try {
+    if (holdBlob) {
+      if (holdBlob.size > MAX_VIDEO) throw new Error('Video ist zu groß – bitte kürzer aufnehmen.');
+      btn.textContent = `Video lädt hoch (${(holdBlob.size / 1048576).toFixed(1)} MB) …`;
+      const type = holdBlob.type || 'video/mp4';
+      video_path = `${me.id}/${crypto.randomUUID()}.${type.includes('webm') ? 'webm' : 'mp4'}`;
+      const { error } = await sb.storage.from('pr-videos').upload(video_path, holdBlob, { contentType: type });
+      if (error) throw error;
+    }
+    btn.textContent = 'Speichern …';
+    const ex = $('#hEx').value, weight_kg = Number($('#hWeight').value.replace(',', '.'));
+    const prevBest = bestHold(holdsOf(me.id), ex);
+    const { error } = await sb.from('holds').insert({
+      user_id: me.id, exercise: ex, weight_kg, seconds,
+      performed_on: $('#hDate').value || today(), note: $('#hNote').value.trim() || null, video_path
+    });
+    if (error) { if (video_path) await sb.storage.from('pr-videos').remove([video_path]); throw error; }
+    $('#holdDlg').close();
+    await loadAll();
+    if (seconds >= CHESTER) {
+      confetti();
+      toast(!prevBest || weight_kg > Number(prevBest.weight_kg) ? '🎤 Chester geschafft – neuer Bestwert!' : '🎤 Chester geschafft!');
+    } else toast(`Eingetragen – noch ${sec(CHESTER - seconds)} s bis Chester 💪`);
+  } catch (err) {
+    toast(errMsg(err), true);
+  } finally {
+    btn.disabled = false; btn.textContent = 'Speichern'; $('#holdBack').disabled = false;
+  }
+};
+
 // ---------- Foto verkleinern (lange Seite max. 1600 px, JPEG) ----------
 function compressImage(file) {
   return new Promise((resolve, reject) => {
@@ -867,7 +1340,7 @@ function pickMime() {
     .find(m => MediaRecorder.isTypeSupported(m)) || null;
 }
 
-function compressVideo(file, audioCtx, onProgress) {
+function compressVideo(file, audioCtx, onProgress, song = null) {
   return new Promise((resolve, reject) => {
     const mime = pickMime();
     if (!mime || !HTMLCanvasElement.prototype.captureStream) return reject(new Error('Dein Browser kann keine Videos komprimieren'));
@@ -883,6 +1356,7 @@ function compressVideo(file, audioCtx, onProgress) {
     let recorder, done = false, lastPct = -1;
 
     const cleanup = () => { done = true; video.pause(); video.remove(); URL.revokeObjectURL(url); };
+    // (Song endet automatisch mit dem AudioContext)
     const fail = err => { if (!done) { cleanup(); reject(err); } };
 
     video.onerror = () => fail(new Error('Video konnte nicht gelesen werden'));
@@ -897,11 +1371,18 @@ function compressVideo(file, audioCtx, onProgress) {
         const vbps = Math.max(600_000, Math.min(2_500_000, (TARGET_BYTES * 8) / dur - 96_000));
 
         const stream = canvas.captureStream(30);
+        let songSrc = null;
         if (audioCtx) {
           try {
-            const src = audioCtx.createMediaElementSource(video);
             const dest = audioCtx.createMediaStreamDestination();
-            src.connect(dest);
+            const src = audioCtx.createMediaElementSource(video);
+            const og = audioCtx.createGain(); og.gain.value = song ? song.orig : 1;
+            src.connect(og); og.connect(dest);
+            if (song) {
+              songSrc = audioCtx.createBufferSource(); songSrc.buffer = song.buffer;
+              const sg = audioCtx.createGain(); sg.gain.value = song.music;
+              songSrc.connect(sg); sg.connect(dest);
+            }
             dest.stream.getAudioTracks().forEach(t => stream.addTrack(t));
           } catch { /* ohne Ton weiter */ }
         }
@@ -930,6 +1411,7 @@ function compressVideo(file, audioCtx, onProgress) {
         recorder.start(1000);
         try { await video.play(); }
         catch { video.muted = true; await video.play(); } // falls Ton blockiert wird: ohne Ton
+        if (songSrc) songSrc.start(0, Math.max(0, Math.min(song.start, song.buffer.duration - .5)));
         draw();
       } catch (err) { fail(err); }
     };
@@ -940,31 +1422,49 @@ $('#addForm').onsubmit = async e => {
   e.preventDefault();
   const btn = $('#addSave'); btn.disabled = true;
   $('#addCancel').disabled = true;
-  const file = $('#fVideo').files[0];
+  const file = recordedBlob ? null : $('#fVideo').files[0];
   const isImg = !!file && (file.type.startsWith('image/') || isImage(file.name));
+  const songFile = file && !isImg ? $('#fSong').files[0] || null : null; // Musik nur für Galerie-Videos (Kamera mischt live)
   // AudioContext muss direkt beim Tippen entstehen (iOS), sonst gibt es keinen Ton
   let audioCtx = null;
-  if (file && !isImg && file.size > SKIP_BELOW && (window.AudioContext || window.webkitAudioContext)) {
+  if (file && !isImg && (file.size > SKIP_BELOW || songFile) && (window.AudioContext || window.webkitAudioContext)) {
     try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); audioCtx.resume(); } catch { }
   }
   let video_path = null;
   try {
+    if (recordedBlob) {
+      if (recordedBlob.size > MAX_VIDEO) throw new Error('Aufnahme ist zu groß – bitte kürzer filmen.');
+      btn.textContent = `Video lädt hoch (${(recordedBlob.size / 1048576).toFixed(1)} MB) …`;
+      const type = recordedBlob.type || 'video/mp4';
+      video_path = `${me.id}/${crypto.randomUUID()}.${type.includes('webm') ? 'webm' : 'mp4'}`;
+      const { error } = await sb.storage.from('pr-videos').upload(video_path, recordedBlob, { contentType: type });
+      if (error) throw error;
+    }
     if (file) {
       let upload = file;
+      let song = null;
+      if (songFile) {
+        if (!audioCtx) throw new Error('Musik wird von diesem Browser nicht unterstützt');
+        btn.textContent = 'Song wird geladen …';
+        const m = mixGains(Number($('#fMix').value));
+        song = { buffer: await readSong(songFile, audioCtx), start: Number($('#fSongStart').value) || 0, music: m.music, orig: m.orig };
+      }
       if (isImg) {
         btn.textContent = 'Foto wird verkleinert …';
         try { upload = await compressImage(file); }
         catch (err) { if (file.size > MAX_VIDEO) throw err; }
-      } else if (file.size > SKIP_BELOW) {
+      } else if (file.size > SKIP_BELOW || song) {
         $('#cmpBox').classList.remove('hidden');
-        btn.textContent = 'Komprimiere … 0 %';
+        const verb = song ? 'Musik wird eingemischt' : 'Komprimiere';
+        btn.textContent = `${verb} … 0 %`;
         try {
           const small = await compressVideo(file, audioCtx, pct => {
-            btn.textContent = `Komprimiere … ${pct} %`;
+            btn.textContent = `${verb} … ${pct} %`;
             $('#cmpBar').style.width = pct + '%';
-          });
-          if (small.size < file.size) upload = small;
+          }, song);
+          if (song || small.size < file.size) upload = small;
         } catch (err) {
+          if (song) throw new Error('Musik konnte nicht eingemischt werden: ' + errMsg(err));
           if (file.size > MAX_VIDEO) throw new Error('Komprimieren hat nicht geklappt (' + errMsg(err) + ') und das Video ist über 50 MB.');
         }
       }
@@ -996,6 +1496,7 @@ $('#addForm').onsubmit = async e => {
     const before = bestOf(rowsOf(me.id), $('#fLift').value);
     const isPR = !before || Number($('#fWeight').value) > Number(before.weight_kg);
     $('#addDlg').close();
+    setRecorded(null);
     await loadAll();
     const reached = goals.filter(g => openBefore.includes(g.id) && goalHit(g));
     if (reached.length) {
