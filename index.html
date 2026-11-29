@@ -228,7 +228,7 @@ input[type=range]{padding:0;margin:10px 0 14px;accent-color:var(--accent);backgr
       <select id="hEx"><option value="deadlift">Kreuzheben – oben halten</option><option value="bench">Bankdrücken – Arme gestreckt halten</option><option value="farmer">Farmer's Hold – Gesamtgewicht</option></select>
       <label>Gewicht (kg)</label>
       <input id="hWeight" type="number" inputmode="decimal" step="0.5" min="0.5" max="999">
-      <p class="muted" style="margin:-4px 0 14px">Die Aufnahme läuft mit dem Chester-Intro und endet automatisch, wenn die Vorlage vorbei ist.</p>
+      <p class="muted" style="margin:-4px 0 14px">Nach dem Tippen auf Aufnahme hast du 10 Sekunden, um in Position zu gehen. Dann läuft die Chester-Vorlage, und die Aufnahme endet automatisch mit ihr.</p>
       <div class="row">
         <button type="button" id="holdCancel">Abbrechen</button>
         <button type="button" class="primary" id="holdCam">📷 Kamera starten</button>
@@ -1040,13 +1040,15 @@ function loadTplSound() {
   if (!tplSoundBuf) tplSoundBuf = fetch(TPL_SOUND, { cache: 'no-cache' }).then(r => { if (!r.ok) throw new Error(r.status); return r.arrayBuffer(); });
   return tplSoundBuf;
 }
-const TPL_HOLD = 7.1; // ab hier steht „HOLD!!!“ im Bild → Timer startet
+const TPL_HOLD = 7.1;      // ab hier steht „HOLD!!!“ im Bild → Zeitmessung startet
+const TPL_HOLD_LEN = 17.1; // so lange steht „HOLD!!!“ im Bild
+const PREP_SECS = 10;      // Vorlauf zum In-Position-Gehen (wird nicht aufgenommen)
 const tplVideo = document.createElement('video');
 tplVideo.muted = true; tplVideo.playsInline = true; tplVideo.setAttribute('playsinline', ''); tplVideo.preload = 'auto';
 tplVideo.style.cssText = recVideo.style.cssText;
 document.body.appendChild(tplVideo);
 function loadTpl() { if (!tplVideo.src) { tplVideo.src = TPL_URL; tplVideo.load(); } loadTplSound().catch(() => { tplSoundBuf = null; }); }
-tplVideo.addEventListener('ended', () => { if (REC.tplOn && (REC.phase === 'running' || REC.phase === 'intro')) recStop(); });
+tplVideo.addEventListener('ended', () => { if (REC.tplOn && (REC.phase === 'running' || REC.phase === 'intro')) setTimeout(() => { if (REC.phase === 'running' || REC.phase === 'intro') recStop(); }, 400); });
 
 // Schwarz wird durchsichtig (Luma-Key), Farben bleiben kräftig
 const tplCv = document.createElement('canvas'), tplCx = tplCv.getContext('2d', { willReadFrequently: true });
@@ -1132,6 +1134,17 @@ function recDraw() {
   x.fillStyle = 'rgba(255,90,31,.9)'; x.fillText('Lift', W - 3 * u, H - 4 * u);
 
   drawTpl(x, W, H);
+  if (REC.phase === 'prep') {
+    const left = PREP_SECS - (now - REC.prep0) / 1000;
+    if (left <= 0) recStart();
+    else {
+      const n = Math.ceil(left);
+      if (n !== REC.lastPrep) { REC.lastPrep = n; if (n <= 3) recBeep(660, .1, .25); }
+      x.fillStyle = 'rgba(0,0,0,.35)'; x.fillRect(0, 0, W, H);
+      x.font = font(900, 34 * u); x.textAlign = 'center'; x.fillStyle = '#fff'; x.fillText(n, W / 2, H / 2);
+      x.font = font(700, 4.5 * u); x.fillText('Geh in Position …', W / 2, H / 2 + 22 * u);
+    }
+  }
   // Intro der Vorlage: Timer startet, sobald „HOLD!!!“ erscheint
   if (REC.phase === 'intro' && tplVideo.currentTime >= TPL_HOLD) recGo();
   // Countdown
@@ -1149,10 +1162,11 @@ function recDraw() {
   if (REC.phase === 'running' || REC.phase === 'stopped') {
     const t = REC.phase === 'running' ? (now - REC.t0) / 1000 : REC.seconds;
     if (REC.phase === 'running') {
-      if (REC.opts.mode === 'hold' && t >= CHESTER && !REC.hit) { REC.hit = true; recBeep(1320, .35, .4); setTimeout(() => recBeep(1760, .35, .4), 180); navigator.vibrate?.(200); }
+      if (REC.opts.mode === 'hold' && !REC.tplOn && t >= CHESTER && !REC.hit) { REC.hit = true; recBeep(1320, .35, .4); setTimeout(() => recBeep(1760, .35, .4), 180); navigator.vibrate?.(200); }
       if (REC.opts.autoStop && t >= REC.opts.autoStop) recStop();
     }
-    if (REC.opts.mode === 'hold') {
+    if (REC.opts.mode === 'hold' && REC.opts.tpl && !REC.noTpl) { /* Vorlage zeigt alles selbst */ }
+    else if (REC.opts.mode === 'hold') {
       const cx = W / 2, cy = (REC.tplOn ? 42 : 25) * u, r = 15 * u, ok = t >= CHESTER;
       x.fillStyle = 'rgba(0,0,0,.55)'; x.beginPath(); x.arc(cx, cy, r + 3 * u, 0, Math.PI * 2); x.fill();
       x.lineWidth = 2.6 * u; x.strokeStyle = 'rgba(255,255,255,.25)'; x.beginPath(); x.arc(cx, cy, r, 0, Math.PI * 2); x.stroke();
@@ -1190,7 +1204,7 @@ function recStart() {
   REC.tplOn = REC.opts.mode === 'hold' && REC.opts.tpl && !tplVideo.error;
   const fallback = () => { // Vorlage nicht verfügbar → normaler Countdown, Stopp nach 20 s
     if (REC.phase !== 'intro') return;
-    REC.tplOn = false; REC.opts.autoStop = 20; REC.phase = 'countdown'; REC.cd0 = performance.now();
+    REC.tplOn = false; REC.noTpl = true; REC.opts.autoStop = 20; REC.phase = 'countdown'; REC.cd0 = performance.now();
     try { REC.tplSrc?.stop(); } catch { } REC.tplSrc = null;
   };
   if (REC.tplOn) {
@@ -1223,6 +1237,7 @@ function recGo() {
 function recStop() {
   if (!REC.recorder || REC.recorder.state === 'inactive') return;
   REC.seconds = REC.phase === 'running' ? Math.round((performance.now() - REC.t0) / 100) / 10 : 0;
+  if (REC.tplOn) REC.seconds = Math.min(REC.seconds, TPL_HOLD_LEN);
   REC.phase = 'stopped';
   try { REC.songSrc?.stop(); } catch { } REC.songSrc = null;
   REC.tplOn = false; tplVideo.pause();
@@ -1267,7 +1282,7 @@ function openRecorder(opts) {
   if (!navigator.mediaDevices?.getUserMedia || !AC) { toast('Kamera wird von diesem Browser nicht unterstützt', true); return Promise.resolve(null); }
   try { if (navigator.audioSession) navigator.audioSession.type = 'play-and-record'; } catch { } // iOS: Ton trotz Stumm-Schalter + Mikro
   REC.ctx = new AC(); REC.ctx.resume();
-  REC.opts = opts; REC.phase = 'idle'; REC.song = null; REC.dest = null; REC.tplOn = false;
+  REC.opts = opts; REC.phase = 'idle'; REC.song = null; REC.dest = null; REC.tplOn = false; REC.noTpl = false;
   if (opts.tpl) {
     loadTpl();
     tplVideo.play().then(() => { if (REC.phase === 'idle') { tplVideo.pause(); tplVideo.currentTime = 0; } }).catch(() => { });
@@ -1293,7 +1308,16 @@ function openRecorder(opts) {
     REC.raf = requestAnimationFrame(recDraw);
   });
 }
-$('#recBtn').onclick = () => REC.phase === 'idle' ? (REC.dest ? recStart() : null) : recStop();
+function recPrep() {
+  REC.phase = 'prep'; REC.prep0 = performance.now(); REC.lastPrep = 0;
+  $('#recBtn').classList.add('on'); $('#recFlip').classList.add('hidden');
+  navigator.wakeLock?.request('screen').then(l => REC.wake = l).catch(() => { });
+}
+$('#recBtn').onclick = () => {
+  if (REC.phase === 'idle') { if (REC.dest) (REC.opts.mode === 'hold' && REC.opts.tpl ? recPrep() : recStart()); }
+  else if (REC.phase === 'prep') { REC.phase = 'idle'; REC.wake?.release().catch(() => { }); $('#recBtn').classList.remove('on'); $('#recFlip').classList.remove('hidden'); } // Vorlauf abbrechen
+  else recStop();
+};
 $('#recFlip').onclick = async () => { REC.facing = REC.facing === 'environment' ? 'user' : 'environment'; try { await startCamera(); } catch (err) { $('#recMsg').textContent = errMsg(err); } };
 $('#recAgain').onclick = recReset;
 $('#recUse').onclick = () => recClose({ blob: REC.blob, seconds: REC.seconds });
